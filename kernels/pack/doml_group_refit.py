@@ -1348,6 +1348,12 @@ def main_restore(args):
     n_wq = len(glob.glob(os.path.join(dump_dir, "*.wq.safetensors")))
     print(f"K33RESTORE: dump dir {dump_dir} has {n_wq} wq sublayer files",
           flush=True)
+    n_osf = len(glob.glob(os.path.join(dump_dir, "*.osf.safetensors")))
+    if n_osf:
+        print(f"K33RESTORE: dump carries {n_osf} G5 osf scale planes — wq "
+              f"files are the composite scaled weights, so this restore is "
+              f"bit-exact as-is; the honest-bpw gate (k29) prices the "
+              f"planes.", flush=True)
     man_model = manifest_model(dump_dir)
     if args.model and man_model and args.model != man_model:
         raise SystemExit(
@@ -1360,6 +1366,9 @@ def main_restore(args):
     if n_wq != EXPECTED_SUBLAYERS:
         raise SystemExit(f"K33RESTORE FATAL: {n_wq} wq files != "
                          f"{EXPECTED_SUBLAYERS} expected sublayers")
+    if n_osf not in (0, EXPECTED_SUBLAYERS):
+        raise SystemExit(f"K33RESTORE FATAL: {n_osf} osf files != 0 or "
+                         f"{EXPECTED_SUBLAYERS} — partial G5 osf dump")
     os.chdir(REPO)
 
     # AWQ: if this dump was built with the activation-scaling transform it carries
@@ -1469,6 +1478,12 @@ def main_restore(args):
         sys.argv.append("--eval_extra_ppl")
     if args.full_eval:
         sys.argv.append("--full_eval")
+    if args.eval_arc:
+        sys.argv.append("--eval_arc")
+    if args.eval_mmlu:
+        sys.argv.append("--eval_mmlu")
+    if args.eval_hellaswag:
+        sys.argv.append("--eval_hellaswag")
     print("K33RESTORE: launching run.py:", sys.argv, flush=True)
     err = None
     try:
@@ -2056,6 +2071,16 @@ if __name__ == "__main__":
                          "run.py (adds MMLU 5-shot + HellaSwag/ARC-Easy/"
                          "ARC-Challenge 0-shot downstream accuracy). Default "
                          "off.")
+    ap.add_argument("--eval-arc", action="store_true",
+                    help="restore mode only: pass --eval_arc through to "
+                         "run.py (adds ARC-Easy + ARC-Challenge accuracy rows "
+                         "after the standard wikitext2 eval). Default off.")
+    ap.add_argument("--eval-mmlu", action="store_true",
+                    help="restore mode only: pass --eval_mmlu through to "
+                         "run.py. Default off.")
+    ap.add_argument("--eval-hellaswag", action="store_true",
+                    help="restore mode only: pass --eval_hellaswag through "
+                         "to run.py. Default off.")
     args = ap.parse_args()
     if args.restore_dpk:
         if not args.run:
