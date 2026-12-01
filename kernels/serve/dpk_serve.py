@@ -1,23 +1,23 @@
-"""K5b shared library — DPK W2A4 serving of Qwen3-0.6B (refit-g256).
+"""K5b shared library - DPK W2A4 serving of Qwen3-0.6B (refit-g256).
 
 This module is the single home of:
   * artifact paths for the ledgered serving config
     (downloads/doml_dumps/qwen3-0.6b/refit-g256: element mmode, g=256,
     3.7507 bpw aggregate, fake-quant PPL 38.152381896972656),
   * the PRE-REGISTERED A4 activation contract of
-    llmdocs/cuda_kernel/03_k5_serving_design.md:
+    the K5 serving protocol:
         a_s[t] = absmax(x[t, :]) / 7.5          (fp32)
         x_hat  = clamp(round(x / a_s) + 8, 0, 15)   (round-half-even, fp32)
     packed LSB-first as 8 nibbles per uint32 (doc 02 par.4). Zero-row
     guard: an all-zero token row has absmax 0; a_s := 1.0 for those rows
     (documented deviation-free choice: x/1 = 0 -> x_hat = 8 -> the kernel's
     (x_hat - 8) contract yields exactly 0 for every output),
-  * DPKServeLinear — the serving module holding the container streams
+  * DPKServeLinear - the serving module holding the container streams
     (b0/b1/m/s/cb AS LOADED; these tensors ARE the resident weight bytes,
-    no unpacked [R, C] copy exists anywhere in the serving path — the
+    no unpacked [R, C] copy exists anywhere in the serving path - the
     global-dequant ban of doc 00 is upheld by construction and enforced by
     the component-split measurement in measure_dpk_serving.py),
-  * RefA4Linear — the G-K5-2 torch REFERENCE module: unpacked bf16 weights
+  * RefA4Linear - the G-K5-2 torch REFERENCE module: unpacked bf16 weights
     from the SAME containers + the SAME A4 fake-quant of activations,
     computed with plain torch fp32 GEMM (no custom kernel),
   * the model builders that swap the 196 quantized sublayers (K5a pattern).
@@ -26,7 +26,7 @@ Kernel: dpk_matmul (K4b v2 build; M=1 -> GEMV, M>1 -> GEMM), contract
 Y[t, r] = a_s_vec[t] * sum_j W[r, j] * (x_hat[t, j] - 8), bf16 out.
 
 Model loading, PPL loop and nvidia-smi helpers are REUSED from
-serve_common.py (K5a) — the Marlin side of that module is not touched.
+serve_common.py (K5a) - the Marlin side of that module is not touched.
 
 No repo source file is modified by anything in kernels/serve/.
 """
@@ -54,7 +54,7 @@ for _p in (_KCUDA, _KPACK):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import dpk_unpack  # noqa: E402  (K2 loader/unpacker — doc 02 normative)
+import dpk_unpack  # noqa: E402  (K2 loader/unpacker - doc 02 normative)
 
 DPK_DUMP_DIR = os.path.join(
     REPO, "downloads", "doml_dumps", "qwen3-0.6b", "refit-g256")
@@ -95,7 +95,7 @@ def quantize_a4(x2: torch.Tensor):
     x_hat = clamp(round(x / a_s) + 8, 0, 15), round-half-even (torch.round),
     fp32 math. The -8 code is reachable; +absmax maps to round(+7.5)=8 ->
     16 -> clamped to 15 (the inherent half-step asymmetry of excess-8,
-    documented in doc 03 — not "fixed" by shrinking the range).
+    documented in doc 03 - not "fixed" by shrinking the range).
 
     Zero-row guard: rows with absmax == 0 get a_s := 1.0, so x/a_s = 0,
     x_hat = 8 everywhere, and the kernel's (x_hat - 8) yields exact zeros.
@@ -115,7 +115,7 @@ def pack_a4_batch(xh: torch.Tensor, C_pad: int | None = None) -> torch.Tensor:
     xh: int tensor [M, C_orig], values 0..15. If C_pad > C_orig, columns
     >= C_orig are padded with nibble 8 (the par.3 padding trick; x = 0).
     Returns uint32 [M, C_pad/8]; row t is bit-identical to
-    kernels/ref/ref_w2a4.pack_a4(xh[t]) — property-gated in
+    kernels/ref/ref_w2a4.pack_a4(xh[t]) - property-gated in
     verify_dpk_model.py.
     """
     M, C = xh.shape
@@ -140,7 +140,7 @@ def pack_a4_batch(xh: torch.Tensor, C_pad: int | None = None) -> torch.Tensor:
 class DPKServeLinear(nn.Module):
     """Drop-in replacement for a bias-free nn.Linear served by dpk_matmul.
 
-    Buffers (exactly the container streams, doc 02 §2a — no other weight
+    Buffers (exactly the container streams, doc 02 §2a - no other weight
     representation exists on this module):
       b0, b1, m : uint32 [R, C/32]   bit planes (LSB-first)
       s         : uint32 [C/32]      salient-column bitmap
@@ -164,7 +164,7 @@ class DPKServeLinear(nn.Module):
         for k in ("b0", "b1", "m", "s", "cb"):
             self.register_buffer(k, tensors[k].contiguous())
         # G-K5-1 capture hook: when set to a list, forward appends
-        # (xhat_words, a_s_vec, y_bf16) — all detached.
+        # (xhat_words, a_s_vec, y_bf16) - all detached.
         self._capture = None
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -196,7 +196,7 @@ class DPKServeLinear(nn.Module):
 class RefA4Linear(nn.Module):
     """Torch reference for G-K5-2: bf16 W unpacked from the SAME container
     + the SAME A4 fake-quant of activations, plain fp32 GEMM (TF32 off is
-    asserted by the verify script). NOT a serving path — exists only to
+    asserted by the verify script). NOT a serving path - exists only to
     prove end-to-end math parity of the kernel model."""
 
     def __init__(self, W_bf16: torch.Tensor):

@@ -1,4 +1,4 @@
-"""K2 deliverable 2b — G2 gate runner: DPK round-trip verification.
+"""K2 deliverable 2b - G2 gate runner: DPK round-trip verification.
 
 For every `<name>.dpk.safetensors` in the dump directory:
   * unpack via the reference §3 invariant (dpk_unpack.py),

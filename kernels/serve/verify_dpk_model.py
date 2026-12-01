@@ -1,5 +1,5 @@
-"""K5b GATES G-K5-1 + G-K5-2 — DPK-served model correctness before any
-performance number (pre-registered in llmdocs/cuda_kernel/03_k5_serving_design.md).
+"""K5b GATES G-K5-1 + G-K5-2 - DPK-served model correctness before any
+performance number (pre-registered in the K5 serving protocol).
 
 Part 0 (property gates, cheap):
   * pack_a4_batch row t == kernels/ref/ref_w2a4.pack_a4 (the K2 reference
@@ -13,9 +13,9 @@ Part 1 (G-K5-1, kernel == references at model scale, REAL activations):
   capture (x_hat words, a_s) at the SAME 8 representative sublayers as
   K5a's G-B, then compare the kernel output on those exact inputs against
   TWO kernel-independent references:
-    (i)  K3 reference stack: dpk_ref.ref_gemm_direct — fp32 accumulate over
+    (i)  K3 reference stack: dpk_ref.ref_gemm_direct - fp32 accumulate over
          dequantized-W fp32 with integer (x_hat - 8), THEN the a_s scale;
-    (ii) direct fp32 (K2 unpack stack): W_fp32 @ (a_s * (x_hat - 8))_fp32 —
+    (ii) direct fp32 (K2 unpack stack): W_fp32 @ (a_s * (x_hat - 8))_fp32 -
          scale applied BEFORE the matmul;
     plus (iii) the K2 integer bucket reference ref_w2a4.gemv_bucket on 4
     sampled tokens per layer (exact integer S/N bucket sums, doc 02 §7).
@@ -25,7 +25,7 @@ Part 1 (G-K5-1, kernel == references at model scale, REAL activations):
   full forwards (x_hat, a_s AND y identical).
 
 Part 2 (G-K5-2, end-to-end math parity):
-  full 146-sample WikiText-2 PPL (seqlen 2048, seed 0 — the exact protocol
+  full 146-sample WikiText-2 PPL (seqlen 2048, seed 0 - the exact protocol
   of every prior milestone) of
     (A) the DPK-served model (custom kernel), and
     (B) the torch REFERENCE model: unpacked bf16 W from the SAME containers
@@ -40,7 +40,7 @@ Environment sanity (run separately, logged): the FULL kernel gate suite
 kernels/cuda/test_dpk_gemm.py must exit 0 on this GPU.
 
 Usage:
-  source /workspace/BiLLM2/env/bin/activate
+  source /path/to/CRB/env/bin/activate
   CUDA_VISIBLE_DEVICES=1 python -u kernels/serve/verify_dpk_model.py
 """
 
@@ -74,7 +74,7 @@ import ref_w2a4  # noqa: E402  (K2 reference stack: pack_a4, gemv_bucket)
 import dpk_unpack  # noqa: E402 (K2 unpacker; on path via dpk_serve)
 
 GATE_NORM_REL = 1e-5           # K3/K4 gate discipline (L2-norm relative)
-GATE_PPL_PARITY = 1e-3         # 0.1 % — fp-noise scale
+GATE_PPL_PARITY = 1e-3         # 0.1 % - fp-noise scale
 
 # SAME 8 representative sublayers as K5a's G-B (comparability requirement).
 GATE_LAYERS = [
@@ -100,7 +100,7 @@ def bf16_ulp_dist(a_bf16: torch.Tensor, b_bf16: torch.Tensor) -> torch.Tensor:
     standard monotonic integer mapping of the float bit patterns. This
     replaces the earlier relative approximation 2^-8*|x|, which
     under-estimates the true ULP spacing (2^-8 * 2^ceil(log2|x|)) by up to
-    2x for values just below a power of two — the first verify run flagged
+    2x for values just below a power of two - the first verify run flagged
     L0 o_proj on exactly such an element (kernel -0.93359375 vs reference
     -0.9375, fp32 values 3e-7 apart with the reference EXACTLY on the
     rounding midpoint: adjacent bf16 values, i.e. genuinely within 1 ULP)."""
@@ -127,7 +127,7 @@ def bf16_within_1ulp_or_floor(y_bf16, y_ref_bf, ref_f32, mism):
 
 
 # ---------------------------------------------------------------------------
-# Part 0 — property gates
+# Part 0 - property gates
 # ---------------------------------------------------------------------------
 
 def property_gates(dev):
@@ -168,7 +168,7 @@ def property_gates(dev):
 
 
 # ---------------------------------------------------------------------------
-# Part 1 — G-K5-1
+# Part 1 - G-K5-1
 # ---------------------------------------------------------------------------
 
 def gate_k51(model, batch, dev):
@@ -206,12 +206,12 @@ def gate_k51(model, batch, dev):
         recompute_ok = torch.equal(y_re.view(torch.int16),
                                    y_bf16.view(torch.int16))
 
-        # ref (i): K3 stack — integer (x_hat-8) fp32 GEMM, THEN a_s scale
+        # ref (i): K3 stack - integer (x_hat-8) fp32 GEMM, THEN a_s scale
         ref_i = dpk_ref.ref_gemm_direct(mod.b0, mod.b1, mod.m, mod.s, mod.cb,
                                         xw, a_s, mod.g)
         nr_i = norm_rel(y_f32, ref_i)
 
-        # ref (ii): K2 unpack stack — a_s*(x_hat-8) fp32, then GEMM
+        # ref (ii): K2 unpack stack - a_s*(x_hat-8) fp32, then GEMM
         tdict = {"b0": mod.b0, "b1": mod.b1, "m": mod.m, "s": mod.s,
                  "cb": mod.cb}
         W = dpk_unpack.unpack(tdict, meta).float()          # [R, C] fp32
@@ -262,7 +262,7 @@ def gate_k51(model, batch, dev):
 
 
 # ---------------------------------------------------------------------------
-# Part 1b — full 196-sublayer sweep (extension of G-K5-1's ">= 8 layers";
+# Part 1b - full 196-sublayer sweep (extension of G-K5-1's ">= 8 layers";
 # suite extended, tolerances unweakened). Captures are taken 28 layers per
 # forward (the forward is deterministic, gated above) to bound GPU memory.
 # ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
-"""K2 deliverable 1 — DOML passthrough-dump harness + DPK packer (S-A, g=128).
+"""K2 deliverable 1 - DOML passthrough-dump harness + DPK packer (S-A, g=128).
 
 Produces one DPK container per quantized sublayer of a real DOML run, per
-llmdocs/cuda_kernel/02_storage_format_design.md (doc 02):
+the DPK storage-format spec (doc 02):
   §2a container:  b0,b1,m: uint32[R, C/32] (LSB-first, bit i of word w = column
                   32*w+i), s: uint32[C/32], cb: bf16[R, NG, 3, 4]
                   (partitions ordered P1 bulk=mask1, P2 tail=mask2,
@@ -22,13 +22,13 @@ Usage:
       CUDA_VISIBLE_DEVICES=1 python kernels/pack/doml_dump.py --run
 
 Monkey-patch design (NO repo source file is modified):
-  1. utils.structure.structural_guassian_distribution — patched BEFORE
+  1. utils.structure.structural_guassian_distribution - patched BEFORE
      `import bigptq` (bigptq binds the name at import time; same pattern as
-     llmdocs/cuda_kernel/verify/probe_doml_qwen06b.py). Captures the three
+     logs/cuda_kernel/verify/probe_doml_qwen06b.py). Captures the three
      per-(128-col block) masks.
-  2. binary.Binarization.quantize — captures, per (block, partition), the
+  2. binary.Binarization.quantize - captures, per (block, partition), the
      per-partition reconstruction tensor returned by lloyd_max_quantize.
-  3. bigptq.BRAGPTQ.fasterquant — after the ORIGINAL returns: reassembles the
+  3. bigptq.BRAGPTQ.fasterquant - after the ORIGINAL returns: reassembles the
      layer from (masks + partition reconstructions), asserts bf16-BITWISE
      equality with self.layer.weight.data (hard fail otherwise), derives the
      DPK streams, validates the §3 invariant for 100% of elements, and writes
@@ -40,7 +40,7 @@ Level/assignment derivation (per (row, group g=128, partition)): the sorted
 distinct bf16 BIT PATTERNS of the final quantized weight restricted to that
 partition's mask (<= 4 by construction: Lloyd-Max K=4). Padded to 4 slots by
 repeating the last level (empty partitions get all-zero levels). Assignments
-are the index of each element's value among the sorted distinct values —
+are the index of each element's value among the sorted distinct values -
 searchsorted(left) guarantees an assignment can never reference a pad slot
 (asserted). Ordering uses a monotonic integer key so that -0.0 < +0.0 and the
 two are DISTINCT levels if both ever occur (bit-exactness over bf16 bits).
@@ -60,7 +60,7 @@ import time
 REPO = os.environ.get("CRB_REPO") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_DUMP_DIR = os.path.join(
     REPO, "downloads", "doml_dumps", "qwen3-0.6b", "sa-g128")
-VERIFY_DIR = os.path.join(REPO, "llmdocs", "cuda_kernel", "verify")
+VERIFY_DIR = os.path.join(REPO, "logs", "cuda_kernel", "verify")
 
 # Must be set before run.py / csv_utils are imported (V1-proven redirect).
 os.environ.setdefault(
@@ -183,8 +183,15 @@ def pack_codes2_u32(codes: torch.Tensor) -> torch.Tensor:
 @torch.no_grad()
 def derive_dpk(Wq: torch.Tensor, m1: torch.Tensor, m2: torch.Tensor,
                m3: torch.Tensor, B: int = B_BLOCK, g: int = G_GROUP,
-               mmode: str = "element"):
+               mmode: str = "element", known_levels=None):
     """Wq bf16 [R, C_orig]; m1/m2/m3 bool [R, C_orig] (bulk/tail/salient).
+
+    known_levels (lane D', optional): {p: bf16 [R, NG, kslots]} sorted-
+    ascending codebooks (pads = last real level) to STORE for partition p
+    instead of the per-(row,group) sorted-distinct derivation, so a codebook
+    shared across a window of groups is stored identically in every group
+    even where a group uses only a subset of its levels (codes index the
+    stored list; exact membership is hard-asserted). None => unchanged.
 
     mmode "element": doc 02 §2a container (b0/b1/m/s/cb).
     mmode "column" (K2.6): bulk/tail membership must be COLUMN-wise; the m
@@ -194,10 +201,18 @@ def derive_dpk(Wq: torch.Tensor, m1: torch.Tensor, m2: torch.Tensor,
     Returns (tensors_cpu: dict for the .dpk container, stats: dict).
     Hard-asserts every structural precondition and the §3 dequant invariant.
     """
-    assert mmode in ("element", "column"), mmode
+    assert mmode in ("element", "column", "colclass", "salrd"), mmode
     assert Wq.dtype == torch.bfloat16 and Wq.dim() == 2
     dev = Wq.device
     R, C_orig = Wq.shape
+    # K34 colclass: partitions are column-wise width classes with up to 8
+    # levels (3 code planes b0/b1/b2, cb [R, NG, 3, 8]); the two legacy modes
+    # keep 4 slots and 2 planes, byte-identical.
+    # K39 salrd: element membership (m plane) with a salient partition of
+    # up to 16 levels (code planes b0..b3, cb [R, NG, 3, 16]); bulk/tail keep
+    # <= 4 levels (asserted below).
+    kslots = {"colclass": 8, "salrd": 16}.get(mmode, 4)
+    colwise = mmode in ("column", "colclass")
     assert m1.shape == (R, C_orig) and m2.shape == (R, C_orig) \
         and m3.shape == (R, C_orig)
     assert g % B == 0, "group size must be a multiple of the partition block"
@@ -222,16 +237,16 @@ def derive_dpk(Wq: torch.Tensor, m1: torch.Tensor, m2: torch.Tensor,
         raise RuntimeError("padding columns must be mask-free")
     # mask3 must be column-wise (the s bitmap can only encode columns).
     if not bool((m3 == m3[0:1].expand_as(m3)).all()):
-        raise RuntimeError("mask3 (salient) is not column-wise — "
+        raise RuntimeError("mask3 (salient) is not column-wise - "
                            "s bitmap cannot represent it")
     if bool(torch.isnan(Wq.float()).any()):
         raise RuntimeError("NaN in quantized weights")
-    if mmode == "column":
+    if colwise:
         # bulk/tail membership must itself be column-wise for colmem encoding
         if not bool((m1 == m1[0:1].expand_as(m1)).all()):
-            raise RuntimeError("mmode=column: mask1 (bulk) is not column-wise")
+            raise RuntimeError(f"mmode={mmode}: mask1 is not column-wise")
         if not bool((m2 == m2[0:1].expand_as(m2)).all()):
-            raise RuntimeError("mmode=column: mask2 (tail) is not column-wise")
+            raise RuntimeError(f"mmode={mmode}: mask2 is not column-wise")
 
     sal_col = m3[0].clone()                                   # [C] bool
 
@@ -240,51 +255,96 @@ def derive_dpk(Wq: torch.Tensor, m1: torch.Tensor, m2: torch.Tensor,
     keyg = key.view(R, NG, g)
 
     code_full = torch.zeros(R, C, dtype=torch.int64, device=dev)
-    cb_keys = torch.full((R, NG, 3, 4), KEY_ZERO,
+    cb_keys = torch.full((R, NG, 3, kslots), KEY_ZERO,
                          dtype=torch.int64, device=dev)
-    ndist_hist = torch.zeros(5, dtype=torch.int64)            # 0..4 distinct
+    ndist_hist = torch.zeros(kslots + 1, dtype=torch.int64)   # 0..kslots
     pos = torch.arange(g, device=dev).view(1, 1, g)
     rgrows = torch.arange(R * NG, device=dev).unsqueeze(1).expand(R * NG, g)
 
     for p, mp in enumerate((m1, m2, m3)):
         mg = mp.view(R, NG, g)
-        k = torch.where(mg, keyg, torch.full_like(keyg, KEY_SENT))
-        skey, _ = k.sort(dim=-1)
-        cnt = mg.sum(dim=-1)                                  # [R, NG]
-        vpos = pos < cnt.unsqueeze(-1)                        # [R, NG, g]
-        prev = torch.cat(
-            [torch.full((R, NG, 1), -1, dtype=torch.int64, device=dev),
-             skey[..., :-1]], dim=-1)
-        nf = vpos & (skey != prev)                            # new-distinct flag
-        rank = nf.to(torch.int64).cumsum(dim=-1) - 1          # value rank
-        nd = nf.sum(dim=-1)                                   # [R, NG] distinct
-        nd_max = int(nd.max().item()) if nd.numel() else 0
-        if nd_max > 4:
-            raise RuntimeError(
-                f"partition {p}: {nd_max} distinct levels in a (row,group) "
-                f"— exceeds K=4; DOML ground truth violated")
-        ndist_hist += torch.bincount(nd.flatten().cpu(), minlength=5)[:5]
+        if known_levels is not None and p in known_levels:
+            # lane D': store the PROVIDED (window-shared) codebook verbatim.
+            kl = known_levels[p].to(dev)
+            assert kl.dtype == torch.bfloat16 and \
+                tuple(kl.shape) == (R, NG, kslots), (p, tuple(kl.shape))
+            kl = torch.where(kl == 0, torch.zeros_like(kl), kl)   # -0.0 -> +0.0
+            kk_ = key_from_pattern(bf16_pattern(kl).view(R, NG, kslots))
+            if not bool((kk_[..., 1:] >= kk_[..., :-1]).all()):
+                raise RuntimeError(f"partition {p}: known levels not sorted")
+            # canonicalize: collapse duplicate (fp8-collided) levels, keep
+            # the distinct ones in slots 0..nd-1, pads = last real level -
+            # the same slot convention the distinct derivation produces, so
+            # every consumer's pad logic (k29, k31 tuners) stays valid. The
+            # canonical form is identical for every group of a window.
+            prev = torch.cat(
+                [torch.full((R, NG, 1), -1, dtype=torch.int64, device=dev),
+                 kk_[..., :-1]], dim=-1)
+            nf = kk_ != prev                                       # distinct flag
+            rank = nf.to(torch.int64).cumsum(dim=-1) - 1
+            nd = nf.sum(dim=-1)
+            lk = torch.full((R, NG, kslots), KEY_ZERO, dtype=torch.int64,
+                            device=dev)
+            lkf = lk.view(R * NG, kslots)
+            nfv = nf.view(R * NG, kslots)
+            rows_ = torch.arange(R * NG, device=dev).unsqueeze(1).expand(
+                R * NG, kslots)
+            lkf[rows_[nfv], rank.view(R * NG, kslots)[nfv]] = \
+                kk_.view(R * NG, kslots)[nfv]
+            for kk in range(1, kslots):
+                lk[..., kk] = torch.where(nd > kk, lk[..., kk], lk[..., kk - 1])
+            ndist_hist += torch.bincount(nd.flatten().cpu(),
+                                         minlength=kslots + 1)[:kslots + 1]
+        else:
+            k = torch.where(mg, keyg, torch.full_like(keyg, KEY_SENT))
+            skey, _ = k.sort(dim=-1)
+            cnt = mg.sum(dim=-1)                                  # [R, NG]
+            vpos = pos < cnt.unsqueeze(-1)                        # [R, NG, g]
+            prev = torch.cat(
+                [torch.full((R, NG, 1), -1, dtype=torch.int64, device=dev),
+                 skey[..., :-1]], dim=-1)
+            nf = vpos & (skey != prev)                            # new-distinct flag
+            rank = nf.to(torch.int64).cumsum(dim=-1) - 1          # value rank
+            nd = nf.sum(dim=-1)                                   # [R, NG] distinct
+            nd_max = int(nd.max().item()) if nd.numel() else 0
+            if mmode == "salrd" and p < 2 and nd_max > 4:
+                raise RuntimeError(
+                    f"salrd: partition {p} has {nd_max} distinct levels in a "
+                    f"(row,group) - bulk/tail must stay <= 4")
+            if nd_max > kslots:
+                raise RuntimeError(
+                    f"partition {p}: {nd_max} distinct levels in a (row,group) "
+                    f"- exceeds K={kslots}; DOML ground truth violated")
+            ndist_hist += torch.bincount(nd.flatten().cpu(),
+                                         minlength=kslots + 1)[:kslots + 1]
 
-        # scatter the distinct sorted keys into level slots 0..nd-1
-        lk = torch.full((R, NG, 4), KEY_ZERO, dtype=torch.int64, device=dev)
-        lkf = lk.view(R * NG, 4)
-        nfv = nf.view(R * NG, g)
-        lkf[rgrows[nfv], rank.view(R * NG, g)[nfv]] = skey.view(R * NG, g)[nfv]
-        # pad slots by repeating the last real level (doc 02 / K2 contract);
-        # fully-empty (row,group) partitions keep all-zero levels.
-        for kk in range(1, 4):
-            lk[..., kk] = torch.where(nd > kk, lk[..., kk], lk[..., kk - 1])
+            # scatter the distinct sorted keys into level slots 0..nd-1
+            lk = torch.full((R, NG, kslots), KEY_ZERO, dtype=torch.int64,
+                            device=dev)
+            lkf = lk.view(R * NG, kslots)
+            nfv = nf.view(R * NG, g)
+            lkf[rgrows[nfv], rank.view(R * NG, g)[nfv]] = skey.view(R * NG, g)[nfv]
+            # pad slots by repeating the last real level (doc 02 / K2 contract);
+            # fully-empty (row,group) partitions keep all-zero levels.
+            for kk in range(1, kslots):
+                lk[..., kk] = torch.where(nd > kk, lk[..., kk], lk[..., kk - 1])
 
         # assignments = index of each member's value among the sorted distinct
         cd = torch.searchsorted(
-            lk.view(R * NG, 4).contiguous(),
+            lk.view(R * NG, kslots).contiguous(),
             keyg.view(R * NG, g).contiguous()).view(R, NG, g)
-        cdc = cd.clamp(max=3)
+        cdc = cd.clamp(max=kslots - 1)
         got = lk.gather(-1, cdc)
         if not bool((got[mg] == keyg[mg]).all()):
+            bad = (got != keyg) & mg
+            nb_ = int(bad.sum().item())
+            r0, g0, c0 = [int(v) for v in bad.nonzero()[0]]
             raise RuntimeError(
                 f"partition {p}: some member value is not in its own "
-                f"(row,group) level list — derivation broken")
+                f"(row,group) level list - derivation broken "
+                f"(n_bad={nb_}; first row={r0} group={g0} col={c0} "
+                f"value={float(Wq.view(R, NG, g)[r0, g0, c0])} "
+                f"list={[float(v) for v in (known_levels[p][r0, g0] if (known_levels is not None and p in known_levels) else Wq.new_zeros(0))]})")
         # assignments must never hit a pad slot
         if not bool((cd[mg] < nd.unsqueeze(-1).expand_as(cd)[mg]).all()):
             raise RuntimeError(f"partition {p}: assignment hit a pad slot")
@@ -295,11 +355,13 @@ def derive_dpk(Wq: torch.Tensor, m1: torch.Tensor, m2: torch.Tensor,
     # --- streams ------------------------------------------------------------
     b0_bits = (code_full & 1).to(torch.bool)
     b1_bits = ((code_full >> 1) & 1).to(torch.bool)
+    b2_bits = ((code_full >> 2) & 1).to(torch.bool)   # all-zero unless colclass
+    b3_bits = ((code_full >> 3) & 1).to(torch.bool)   # all-zero unless salrd
     m_bits = m2 & ~sal_col.unsqueeze(0)      # don't-care=0 at salient/pad cols
     cb_patt = pattern_from_key(cb_keys)
-    cb = bf16_from_pattern(cb_patt.cpu())    # bf16 [R, NG, 3, 4]
+    cb = bf16_from_pattern(cb_patt.cpu())    # bf16 [R, NG, 3, kslots]
 
-    if mmode == "column":
+    if colwise:
         # 2-bit per-column membership codes; pad columns get 0 (bulk) which
         # keeps the §3 padding trick (b0=b1=0 -> cb[..,0,0]) unchanged.
         col_codes = torch.where(
@@ -320,8 +382,8 @@ def derive_dpk(Wq: torch.Tensor, m1: torch.Tensor, m2: torch.Tensor,
 
     # --- §3 dequant invariant, 100% of (real) elements, bit-exact ------------
     gidx = (torch.arange(C, device=dev) // g).unsqueeze(0)    # [1, C]
-    flat = (gidx * 3 + part) * 4 + code_full                  # [R, C]
-    rec_patt = cb_patt.to(dev).view(R, NG * 12).gather(1, flat)
+    flat = (gidx * 3 + part) * kslots + code_full             # [R, C]
+    rec_patt = cb_patt.to(dev).view(R, NG * 3 * kslots).gather(1, flat)
     if not bool((rec_patt[:, :C_orig] == patt[:, :C_orig]).all()):
         bad = int((rec_patt[:, :C_orig] != patt[:, :C_orig]).sum().item())
         raise RuntimeError(f"§3 invariant FAILED on {bad} elements")
@@ -335,7 +397,7 @@ def derive_dpk(Wq: torch.Tensor, m1: torch.Tensor, m2: torch.Tensor,
                      == cb.view(torch.int16)).all()):
             raise RuntimeError(
                 f"cb is not exactly representable in {cbdtype}; fp8 codebook "
-                f"storage would be lossy — refusing to write")
+                f"storage would be lossy - refusing to write")
     else:
         cb_store = cb
 
@@ -345,10 +407,18 @@ def derive_dpk(Wq: torch.Tensor, m1: torch.Tensor, m2: torch.Tensor,
         "s": pack_bits_u32(sal_col.unsqueeze(0)).squeeze(0),
         "cb": cb_store.contiguous(),
     }
-    if mmode == "column":
+    if colwise:
         tensors["colmem"] = colmem
     else:
         tensors["m"] = pack_bits_u32(m_bits)
+    if mmode in ("colclass", "salrd"):
+        tensors["b2"] = pack_bits_u32(b2_bits)
+    elif bool(b2_bits.any()):
+        raise RuntimeError("codes >= 4 in a 4-slot container - impossible")
+    if mmode == "salrd":
+        tensors["b3"] = pack_bits_u32(b3_bits)
+    elif bool(b3_bits.any()):
+        raise RuntimeError("codes >= 8 in a <=8-slot container - impossible")
     packed_bits = 8 * sum(
         t.numel() * t.element_size() for t in tensors.values())
     stats = {
@@ -362,7 +432,7 @@ def derive_dpk(Wq: torch.Tensor, m1: torch.Tensor, m2: torch.Tensor,
 
 def container_meta(R, C, C_orig, NG, layer_name, g=G_GROUP,
                    model=MODEL_NAME, mmode="element", cbdtype=None):
-    assert mmode in ("element", "column"), mmode
+    assert mmode in ("element", "column", "colclass", "salrd"), mmode
     if cbdtype is None:
         cbdtype = _resolve_cbdtype()   # 'bfloat16' by default (byte-identical)
     return {"R": R, "C": C, "C_orig": C_orig, "B": B_BLOCK, "g": g,
@@ -402,7 +472,7 @@ def main_run(dump_dir):
 
     # ---- patch 1: utils.structure (must precede `import bigptq`) ----------
     assert "bigptq" not in sys.modules, \
-        "bigptq imported before the utils.structure patch — order violated"
+        "bigptq imported before the utils.structure patch - order violated"
     import utils.structure as _us
     _orig_sgd = _us.structural_guassian_distribution
 
@@ -486,7 +556,7 @@ def main_run(dump_dir):
             raise RuntimeError(
                 f"{layer_name}: reassembly from masks+reconstructions is NOT "
                 f"bitwise equal to the final layer weight ({bad}/{R*C} "
-                f"mismatches) — hooks perturbed or misread the flow")
+                f"mismatches) - hooks perturbed or misread the flow")
 
         m1 = torch.cat([b["masks"][0] for b in blocks], dim=1)
         m2 = torch.cat([b["masks"][1] for b in blocks], dim=1)
@@ -521,7 +591,7 @@ def main_run(dump_dir):
     def _watchdog():
         time.sleep(300)
         if STATE["n_layers"] == 0 and not STATE["blocks"]:
-            print("K2DUMP FATAL: no captures after 300 s — hooks dead; "
+            print("K2DUMP FATAL: no captures after 300 s - hooks dead; "
                   "aborting.", file=sys.stderr, flush=True)
             os._exit(17)
 
@@ -535,7 +605,7 @@ def main_run(dump_dir):
     except SystemExit as e:
         if e.code not in (0, None):
             err = f"SystemExit({e.code})"
-    except Exception as e:  # noqa: BLE001 — recorded, then re-raised
+    except Exception as e:  # noqa: BLE001 - recorded, then re-raised
         import traceback
         err = repr(e)
         traceback.print_exc()

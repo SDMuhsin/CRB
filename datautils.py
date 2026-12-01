@@ -18,7 +18,7 @@ Generate tokenizer and return it to preload datasets by converting them to embed
 '''
 def get_tokenizer(model_name):
     # Load from HuggingFace's own cache under $BILLM_DOWNLOADS_DIR.
-    # Do NOT pickle the tokenizer — pickled tokenizers are bound to the
+    # Do NOT pickle the tokenizer - pickled tokenizers are bound to the
     # exact transformers version that wrote them and break cryptically
     # after any upgrade (e.g. wheelhouse transformers 4.42 -> PyPI 4.51).
     name_lower = model_name.lower()
@@ -30,7 +30,7 @@ def get_tokenizer(model_name):
         # PTB Mikolov literally contains the substring `<unk>`, so a slow-tokenizer
         # PTB encode emits id 128256 → CUDA `indexSelectLargeIndex` assertion
         # in `embed_tokens`. Use AutoTokenizer (fast BPE) which has no such
-        # appended token. Also do NOT clobber bos/eos to 1/2 — Llama-3 BOS=128000.
+        # appended token. Also do NOT clobber bos/eos to 1/2 - Llama-3 BOS=128000.
         tokenizer = AutoTokenizer.from_pretrained(model_name, cache_dir=downloads_dir)
     elif "llama" in name_lower or "danube" in name_lower:
         tokenizer = LlamaTokenizer.from_pretrained(
@@ -42,7 +42,7 @@ def get_tokenizer(model_name):
                 tokenizer.eos_token_id = 2
             except AttributeError:
                 pass
-    elif any(k in name_lower for k in ("smollm", "pythia", "qwen", "bloom", "granite")):
+    elif any(k in name_lower for k in ("smollm", "pythia", "qwen", "bloom", "granite", "phi-4", "phi-3")):
         tokenizer = AutoTokenizer.from_pretrained(model_name, cache_dir=downloads_dir)
     else:
         tokenizer = AutoTokenizer.from_pretrained(
@@ -55,7 +55,7 @@ def get_wikitext2(nsamples, seed, seqlen, model, tokenizer):
     # 'Salesforce/wikitext' is the namespaced form of the bare id 'wikitext'.
     # huggingface_hub >= 1.0 (required by transformers 5.x) rejects bare
     # canonical dataset ids with HfUriError "Repository id must be
-    # 'namespace/name'". Same repo, same revision — the Hub simply redirects.
+    # 'namespace/name'". Same repo, same revision - the Hub simply redirects.
     traindata = load_dataset('Salesforce/wikitext', 'wikitext-2-raw-v1', split='train')
     testdata = load_dataset('Salesforce/wikitext', 'wikitext-2-raw-v1', split='test')
 
@@ -166,7 +166,7 @@ class TokenizerWrapper:
 def _c4_read_shard(filename):
     """Download (if needed) and parse one C4 shard into a list of texts.
 
-    Uses huggingface_hub.hf_hub_download for offline-stable behavior — same pattern
+    Uses huggingface_hub.hf_hub_download for offline-stable behavior - same pattern
     as get_redpajama. `datasets.load_dataset('c4', 'en', streaming=True)` does not
     work behind HF_HUB_OFFLINE=1 and previously broke C4 PPL eval entirely.
     """
@@ -249,7 +249,7 @@ def get_redpajama(nsamples, seed, seqlen, model, tokenizer):
     # of web crawl data) with concatenation, following GuidedQuant's approach.
     #
     # We fetch ONE C4 shard via huggingface_hub.hf_hub_download and parse the
-    # JSON.gz lines directly — NOT via `datasets.load_dataset('allenai/c4',
+    # JSON.gz lines directly - NOT via `datasets.load_dataset('allenai/c4',
     # data_files=...)`. The latter's config-hash changes between online
     # pre-warm and offline runtime (resolved URL differs), which breaks
     # reuse of the cache. Direct file access is stable and reproducible.
@@ -325,7 +325,7 @@ def get_loaders(name, nsamples=128, seed=0, seqlen=2048, model=''):
     lock_path = cache_file + '.lock'
     with open(lock_path, 'w') as lock_f:
         fcntl.flock(lock_f, fcntl.LOCK_EX)
-        # Re-check after acquiring lock — another job may have just finished.
+        # Re-check after acquiring lock - another job may have just finished.
         try:
             return torch.load(cache_file)
         except Exception:

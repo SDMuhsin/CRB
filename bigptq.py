@@ -137,7 +137,7 @@ class BRAGPTQ:
             ed = col_ed
             mask = torch.zeros_like(W[:, st:ed], dtype=torch.bool).unsqueeze(0).repeat_interleave(partition, dim=0)
             if partition == 1:
-                # No structural partition — single all-ones mask (for DOML, etc.)
+                # No structural partition - single all-ones mask (for DOML, etc.)
                 mask[0] = torch.ones_like(W[:, st:ed], dtype=torch.bool)
             else:
                 # CRB_SALIENT_METRIC=actmag: activation-scaled magnitude column
@@ -181,13 +181,13 @@ class BRAGPTQ:
 
                 # Dispatch between three quantization modes:
                 #   (A) partition == 1 AND quantizer is a simple integer method
-                #       (2bit/3bit/4bit): paper-faithful GPTQ — column-by-column
+                #       (2bit/3bit/4bit): paper-faithful GPTQ - column-by-column
                 #       quantize + intra-block error feedback. Scales are either
                 #       the pre-computed `global_scale` (paper Table 3 no-groupsize)
                 #       or per-row-per-block min/max (paper Table 7 gs=blocksize),
                 #       computed ONCE before the column sweep and held fixed.
                 #   (A') SDOML (partition == 1, method == 'sdoml'): Composition
-                #        Candidate I per llmdocs/sdoml/derivation.md §7.1 — fit
+                #        Candidate I (SDOML derivation §7.1) - fit
                 #        (m, C) jointly once on the pre-feedback W1 with
                 #        Hessian-derived col_weights, then column-by-column GPTQ
                 #        residual sweep where the mask is FROZEN (pruned cells
@@ -198,7 +198,7 @@ class BRAGPTQ:
                 #       partition is defined on the original block; per-row
                 #       Lloyd-Max levels cannot be computed per-column, so we
                 #       keep the original behaviour here. Accepted as a
-                #       DOML-family design choice; see llmdocs/trackers/
+                #       DOML-family design choice; see logs/trackers/
                 #       baseline_faithfulness_audit.md Phase 14B.
                 method_name = getattr(self.braq_quantizer, 'method', None)
                 is_int_quant = method_name in ('2bit', '3bit', '4bit')
@@ -224,7 +224,7 @@ class BRAGPTQ:
                     # sdoml_partition_quantize defaults to [sparsity] * G
                     # (S8 symmetric path). When set (e.g. [s, 0, 0]),
                     # mid + salient partitions run dense Lloyd-Max instead
-                    # of joint SDOML — preserves DOML's structural protection.
+                    # of joint SDOML - preserves DOML's structural protection.
                     per_part_s = getattr(self.braq_quantizer,
                                           'per_partition_sparsity', None)
 
@@ -274,8 +274,8 @@ class BRAGPTQ:
                         if group_aux is None:
                             continue
                         # group_aux is a list of either:
-                        #   (sub_idx_tensor, cb_sub_tensor)  — same-count branch
-                        #   (ridx_int, col_idx_row, cb_row)  — per-row branch
+                        #   (sub_idx_tensor, cb_sub_tensor)  - same-count branch
+                        #   (ridx_int, col_idx_row, cb_row)  - per-row branch
                         for entry in group_aux:
                             if len(entry) == 2:
                                 sub_idx, cb_sub = entry
@@ -309,7 +309,7 @@ class BRAGPTQ:
                         row_idx_arange = torch.arange(oc, device=W1.device)
                         cb_per_row = codebook_table[group_id, row_idx_arange]  # [oc, K]
                         # Some rows may have NaN (empty group). For those, we
-                        # fall back to q=0 (mask leak — but those rows should
+                        # fall back to q=0 (mask leak - but those rows should
                         # also have m_col=False in that group, so q=0 is correct).
                         diffs = (w.unsqueeze(1) - cb_per_row) ** 2  # [oc, K]
                         # Replace NaN with +inf so argmin doesn't pick them.
@@ -343,7 +343,7 @@ class BRAGPTQ:
                     W[:, col_ed:] -= Err1.matmul(Hinv[col_st:col_ed, col_ed:])
 
                 elif partition == 1 and is_sdoml:
-                    # ---- (A') SDOML — Composition Candidate I (derivation §7.1)
+                    # ---- (A') SDOML - Composition Candidate I (derivation §7.1)
                     from binary import sdoml_quantize  # local import: avoid cycle
 
                     sparsity = float(getattr(self.braq_quantizer,
@@ -352,7 +352,7 @@ class BRAGPTQ:
                     n_iter_sd = int(getattr(self.braq_quantizer,
                                              'sdoml_n_iter', 20))
 
-                    # Hessian-derived per-column importance — derivation §1.2.
+                    # Hessian-derived per-column importance - derivation §1.2.
                     # MUST come from Hinv (post-Cholesky) per C3, matching the
                     # legacy DOML pattern at the bottom of this method.
                     hinv_diag = torch.diag(Hinv1)
@@ -363,7 +363,7 @@ class BRAGPTQ:
                         W1, col_weights_sd, sparsity=sparsity, K=K_sd,
                         n_iter=n_iter_sd, init="quantile", return_aux=True,
                     )
-                    # Mask is FROZEN for the column sweep below — drift guard.
+                    # Mask is FROZEN for the column sweep below - drift guard.
                     # W1_mask: [oc, n_cols] bool; W1_q: [oc, n_cols] same dtype.
 
                     # Pre-compute per-row sorted codebooks for nearest-centroid
@@ -394,7 +394,7 @@ class BRAGPTQ:
                         # Intra-block GPTQ feedback: shift remaining columns by
                         # the propagated error. Note: this perturbs W1[:, i+1:]
                         # but the mask for those columns was FROZEN at the start
-                        # of this block — we will not flip it. Pruned columns
+                        # of this block - we will not flip it. Pruned columns
                         # in the residual still get q = 0 above.
                         if i + 1 < n_cols:
                             W1[:, i + 1:] -= err1.unsqueeze(1) * Hinv1[i, i + 1:].unsqueeze(0)
@@ -406,11 +406,11 @@ class BRAGPTQ:
                     W[:, col_ed:] -= Err1.matmul(Hinv[col_st:col_ed, col_ed:])
 
                 elif partition == 1 and is_magfit:
-                    # ---- (A'') magfit (S6 ablation) — magnitude-prune-then-LMQ.
+                    # ---- (A'') magfit (S6 ablation) - magnitude-prune-then-LMQ.
                     # Same composition as SDOML branch above (mask FROZEN, GPTQ
                     # column sweep with codebook-snap), but the (mask, codebook)
                     # pair comes from `magfit_quantize` instead of
-                    # `sdoml_quantize` — so the only procedural difference is
+                    # `sdoml_quantize` - so the only procedural difference is
                     # the absence of joint mask + codebook alternation. This
                     # isolates the joint-vs-decoupled axis cleanly per S6.
                     from binary import magfit_quantize  # local import: avoid cycle

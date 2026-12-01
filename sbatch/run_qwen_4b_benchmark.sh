@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================================
-# Qwen3-4B — 2-bit & 1-bit PTQ benchmark suite (Nibi / Alliance Canada)
+# Qwen3-4B - 2-bit & 1-bit PTQ benchmark suite (Nibi / Alliance Canada)
 # ============================================================================
 #
 # Sister script to run_qwen_benchmark.sh (0.6B) and run_qwen_1.7b_benchmark.sh
@@ -10,17 +10,17 @@
 # Model facts (hidden=2560, layers=36, heads=32, kv=8, inter=9728):
 #   - ~4.13B params, 8.26 GB fp16 on disk + runtime overhead
 #   - attn_weights fp32 peak per sample at seqlen=4096: 2 GiB
-#     (bsz=1 × 32 heads × 4096 × 4096 × 4 bytes) — DOUBLE 0.6B/1.7B (16 heads)
+#     (bsz=1 × 32 heads × 4096 × 4096 × 4 bytes) - DOUBLE 0.6B/1.7B (16 heads)
 #   - 36 layers instead of 28 for 0.6B/1.7B → ~29% more sublayers to quantize
 #
 # Why 4B is materially harder than 1.7B:
-#   1. Model load alone is 8.3 GB — 1g.10gb (10 GB MIG) no longer enough for
+#   1. Model load alone is 8.3 GB - 1g.10gb (10 GB MIG) no longer enough for
 #      most methods; bumped base slice to 2g.20gb.
 #   2. attn_weights peak per sample is 2 GiB (double the 1.7B value) due to
 #      32 heads. This bites all methods that do full-seqlen forward passes.
 #   3. 36 layers × 7 sublayers = 252 sublayers vs 196 for 0.6B/1.7B.
 #
-# Resource scaling — 4B vs 0.6B on Nibi compute:
+# Resource scaling - 4B vs 0.6B on Nibi compute:
 #   - LeanQuant A40 times: 0.6B 520s → 4B 2193s (4.22×)
 #   - Applied to measured Nibi 0.6B wall times:
 #       fp16 0s | sinq ~90s | rtn/gptq/braq/doml ~30 min |
@@ -88,7 +88,7 @@ CSV_NAME="${MODEL_SHORT}_ptq_benchmark.csv"
 CSV_ABS="$(pwd)/results/$CSV_NAME"
 
 # Nibi GRES (full long-form names required; see Gotcha #11).
-# NOTE (2026-04-21): 4g.40gb is NOT provisioned on Nibi — sinfo shows only
+# NOTE (2026-04-21): 4g.40gb is NOT provisioned on Nibi - sinfo shows only
 # 1g.10gb / 2g.20gb / 3g.40gb / full h100. Jobs requesting 4g.40gb fail
 # instantly with ExitCode=1:0 and no .out/.err (silent unsatisfiable-gres).
 # Killed jobs 12539886 (4b lnq) and 12539888 (4b tesseraq).
@@ -121,7 +121,7 @@ TESSERAQ_NSAMPLES=512          # paper default (was 128); 4× more calibration d
 PBLLM_METHOD="xnor"
 PBLLM_LOW_FRAC=0.9
 PBLLM_HIGH_BIT=8
-# SparseGPT (ICML 2023) — joint pruning + (optional) quantization SOTA literature
+# SparseGPT (ICML 2023) - joint pruning + (optional) quantization SOTA literature
 # baseline. Same calibration budget as LeanQuant_nu (paper Section 5: 128 × 2048
 # C4). The joint sparse+quant runs use the upstream LLaMA driver convention
 # (perchannel=True, sym=False, mse=False).
@@ -140,11 +140,11 @@ techniques=(
     #"rtn-2bit"     # job 12539883 COMPLETED, PPL 256,762 (already in CSV)
     #"gptq-2bit"    # job 12539884 COMPLETED, PPL 692.9 (already in CSV)
     #"sinq"         # job 12539885 COMPLETED, PPL 131,113 (already in CSV)
-    #"lnq"          # job 12547271 COMPLETED (already in CSV — stale from Phase 13)
+    #"lnq"          # job 12547271 COMPLETED (already in CSV - stale from Phase 13)
     #"leanquant-nu" # job 12539887 COMPLETED, PPL 45.83 (already in CSV)
-    #"tesseraq"     # job 12547272 COMPLETED (already in CSV — stale from Phase 13)
+    #"tesseraq"     # job 12547272 COMPLETED (already in CSV - stale from Phase 13)
     #"pb-llm"       # job 12547273 FAILED (star-import clobbered BILLM_DOWNLOADS_DIR); fixed in
-                    # PB-LLM/gptq_pb/datautils.py — ready to re-submit.
+                    # PB-LLM/gptq_pb/datautils.py - ready to re-submit.
     #"doml"         # job 12539890 COMPLETED, PPL 15.84 (already in CSV)
     # "doml-binary" # job 12539891 COMPLETED, PPL 1,634
     #"braq"         # job 12539892 COMPLETED, PPL 357.3 (already in CSV)
@@ -156,7 +156,7 @@ techniques=(
     #"sdoml-s20"             # base SDOML at sparsity 0.2
     "sdoml_part_asym-s50"   # asymmetric SDOML+partition (S9 Pareto extension), s_bulk=0.5
     "sdoml_part_asym-s20"   # asymmetric SDOML+partition at sparsity 0.2 (S9 best Phi)
-    # SparseGPT (Frantar & Alistarh, ICML 2023) — joint sparse+quant SOTA baseline.
+    # SparseGPT (Frantar & Alistarh, ICML 2023) - joint sparse+quant SOTA baseline.
     # 4 entries: pure prune, paper joint setting, bpw-matched-vs-SDOML, structured.
     #"sparsegpt-s50"         # paper Table 1: 50% unstructured + fp16 (~9 bpw)
     #"sparsegpt-s50-w4"      # paper Table 4: 50% + 4-bit (joint, ~3.03 bpw)
@@ -182,7 +182,7 @@ get_job_resources() {
     case $1 in
         lnq)
             # Fisher grads (8 GB fp16) + saliency Hessian + 1024×4096 peak
-            # attn = ~25-30 GB expected. 3g.40gb (40 GB MIG) fits — same
+            # attn = ~25-30 GB expected. 3g.40gb (40 GB MIG) fits - same
             # slice the currently-running 1.7B lnq (12539874) uses. Memory-
             # bound so 3/8 vs 4/8 compute doesn't change the schedule much.
             # Phase 16: host RAM 96 → 128 GB, walltime 20 → 24 h.
@@ -229,7 +229,7 @@ get_job_resources() {
             ;;
         sparsegpt-s50|sparsegpt-s50-w4|sparsegpt-s50-w2|sparsegpt-2:4-w4)
             # SparseGPT joint sparse+(quant) baseline. Per-sublayer Hessian +
-            # Cholesky inverse + OBS column sweep — no Lloyd-Max, no AWQ init,
+            # Cholesky inverse + OBS column sweep - no Lloyd-Max, no AWQ init,
             # no Fisher. Mirrors leanquant_nu cost profile at this model size.
             gpu_resource="$GPU_MEDIUM"
             cpus=6
@@ -255,22 +255,22 @@ get_time_limit() {
     # b5≤168h. Walltimes nudged off tier boundaries so SLURM routes
     # unambiguously to the next-larger bucket.
     case $1 in
-        fp16)         echo "05:30:00" ;;  # b2 — eval-suite-dominated for FP16
+        fp16)         echo "05:30:00" ;;  # b2 - eval-suite-dominated for FP16
         rtn-2bit)     echo "05:30:00" ;;  # b2
         gptq-2bit)    echo "06:30:00" ;;  # b2
-        sinq)         echo "05:30:00" ;;  # b2 — 0.6B Nibi 22s × 4.22 = ~93s; eval suite drives
-        pb-llm)       echo "07:30:00" ;;  # b2 — PB-LLM backward pass on top of GPTQ
-        doml)         echo "08:00:00" ;;  # b2 — 92 min quant + ~3 h evals + margin
-        doml-binary)  echo "08:00:00" ;;  # b2 — K=2 same envelope as DOML
+        sinq)         echo "05:30:00" ;;  # b2 - 0.6B Nibi 22s × 4.22 = ~93s; eval suite drives
+        pb-llm)       echo "07:30:00" ;;  # b2 - PB-LLM backward pass on top of GPTQ
+        doml)         echo "08:00:00" ;;  # b2 - 92 min quant + ~3 h evals + margin
+        doml-binary)  echo "08:00:00" ;;  # b2 - K=2 same envelope as DOML
         braq)         echo "08:00:00" ;;  # b2
-        tesseraq)     echo "48:00:00" ;;  # b4 — 46 h quant + 2 h evals (was 38 h)
-        lnq)          echo "26:00:00" ;;  # b4 — 22 h Fisher/saliency/refine + 4 h margin (off b3/b4 boundary)
-        leanquant-nu) echo "06:00:00" ;;  # b2 — ~55 min quant + ~3 h evals + margin
-        sdoml-s50)             echo "08:00:00" ;;  # b2 — same envelope as DOML (S10 mirror)
+        tesseraq)     echo "48:00:00" ;;  # b4 - 46 h quant + 2 h evals (was 38 h)
+        lnq)          echo "26:00:00" ;;  # b4 - 22 h Fisher/saliency/refine + 4 h margin (off b3/b4 boundary)
+        leanquant-nu) echo "06:00:00" ;;  # b2 - ~55 min quant + ~3 h evals + margin
+        sdoml-s50)             echo "08:00:00" ;;  # b2 - same envelope as DOML (S10 mirror)
         sdoml-s20)             echo "08:00:00" ;;  # b2
-        sdoml_part_asym-s50)   echo "60:00:00" ;;  # b4 — 2026-05-04 bump: jobs 13202957/13202958 TLE at 4h (13% complete); per-row loop is ~10× slower than S10 layer-0 estimate
+        sdoml_part_asym-s50)   echo "60:00:00" ;;  # b4 - 2026-05-04 bump: jobs 13202957/13202958 TLE at 4h (13% complete); per-row loop is ~10× slower than S10 layer-0 estimate
         sdoml_part_asym-s20)   echo "60:00:00" ;;  # b4
-        sparsegpt-s50)         echo "07:00:00" ;;  # b2 — measured: ~25 min quant (extrapolate from leanquant 4B 36 min A40 × MIG factor) + ~3 h eval (FLOP-scaled from 0.6B 40 min × 6.67 / 1.5 = 178 min). Estimate 3.4 h × 1.75 margin = 5.9 h; bump to 7 h for headroom over calibration uncertainty.
+        sparsegpt-s50)         echo "07:00:00" ;;  # b2 - measured: ~25 min quant (extrapolate from leanquant 4B 36 min A40 × MIG factor) + ~3 h eval (FLOP-scaled from 0.6B 40 min × 6.67 / 1.5 = 178 min). Estimate 3.4 h × 1.75 margin = 5.9 h; bump to 7 h for headroom over calibration uncertainty.
         sparsegpt-s50-w4)      echo "07:00:00" ;;  # b2
         sparsegpt-s50-w2)      echo "07:00:00" ;;  # b2
         sparsegpt-2:4-w4)      echo "07:00:00" ;;  # b2
@@ -340,7 +340,7 @@ build_python_cmd() {
             echo "python3 -u run.py $MODEL $DATASET sdoml --sparsity 0.2 --blocksize $BLOCKSIZE --salient_metric $SALIENT_METRIC --seed $SEED --device cuda:0 $common_evals"
             ;;
         sdoml_part_asym-s50)
-            # S10 integration: asymmetric SDOML+partition (S9 mandate).
+            # S10 integration: asymmetric SDOML+partition (asymmetric variant).
             # s_bulk=0.5 applied to bulk partition; mid + salient dense.
             echo "python3 -u run.py $MODEL $DATASET sdoml_partition --sparsity 0.5 --sdoml_asymmetric --blocksize $BLOCKSIZE --salient_metric $SALIENT_METRIC --seed $SEED --device cuda:0 $common_evals"
             ;;
@@ -361,7 +361,7 @@ build_python_cmd() {
             ;;
         sparsegpt-s50-w2)
             # SparseGPT @ 50% + 2-bit (bpw-matched ~ 2.03 bpw vs SDOML 2.06,
-            # DOML 2.09). Likely catastrophically collapses on small models —
+            # DOML 2.09). Likely catastrophically collapses on small models -
             # that IS the SDOML paper claim.
             echo "python3 -u src/run_sparsegpt.py $MODEL $DATASET --sparsity $SPARSEGPT_SPARSITY --nbits 2 --percdamp $SPARSEGPT_PERCDAMP --true_sequential --calib_dataset $SPARSEGPT_CALIB --nsamples $SPARSEGPT_NSAMPLES --seqlen $SPARSEGPT_SEQLEN --seed $SEED --device cuda:0 $common_evals"
             ;;
@@ -438,7 +438,7 @@ for technique in "${techniques[@]}"; do
             DOWNLOADS_LOCAL="$CACHE_ROOT_LOCAL/downloads"
         else
             # Dev-box fallback: use the repo-root ./downloads directory that
-            # already holds the models. Don't append /downloads again — that
+            # already holds the models. Don't append /downloads again - that
             # double-nests and breaks the offline refs/main lookup.
             CACHE_ROOT_LOCAL="$(pwd)"
             DOWNLOADS_LOCAL="$(pwd)/downloads"
@@ -489,7 +489,7 @@ $account_line
 
 module load gcc arrow scipy-stack cuda cudnn
 source ./env/bin/activate
-# Do NOT set PYTHONNOUSERSITE=1 — the venv legitimately borrows packages
+# Do NOT set PYTHONNOUSERSITE=1 - the venv legitimately borrows packages
 # from \$HOME/.local/. The torchvision/torchaudio ABI crash was fixed in
 # ./sbatch/fix_venv_torchvision.sh.
 
@@ -551,11 +551,11 @@ echo "Python:             \$(which python)"
 python --version
 echo "CUDA_VISIBLE_DEVICES=\$CUDA_VISIBLE_DEVICES"
 python -c "from transformers.models.qwen3 import Qwen3ForCausalLM; import transformers; print('transformers', transformers.__version__)" || {
-    echo "FATAL: Qwen3ForCausalLM not importable — transformers is too old (<4.51)."
+    echo "FATAL: Qwen3ForCausalLM not importable - transformers is too old (<4.51)."
     exit 1
 }
 ls -d "\$BILLM_DOWNLOADS_DIR"/models--Qwen--Qwen3-4B 2>/dev/null || {
-    echo "FATAL: no Qwen3-4B snapshot under \$BILLM_DOWNLOADS_DIR — run ./sbatch/download_cache.sh first."
+    echo "FATAL: no Qwen3-4B snapshot under \$BILLM_DOWNLOADS_DIR - run ./sbatch/download_cache.sh first."
     exit 1
 }
 for _refs in "\$BILLM_DOWNLOADS_DIR"/models--Qwen--Qwen3-4B/refs/main; do

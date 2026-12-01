@@ -1,5 +1,5 @@
 """
-Benchmark CSV utility — append evaluation results to results/benchmark_results.csv.
+Benchmark CSV utility - append evaluation results to results/benchmark_results.csv.
 
 Usage:
     from csv_utils import append_result

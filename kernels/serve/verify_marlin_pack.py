@@ -1,21 +1,21 @@
-"""K5a GATE G-A — Marlin pack/unpack roundtrip for all 196 sublayers.
+"""K5a GATE G-A - Marlin pack/unpack roundtrip for all 196 sublayers.
 
 For every quantized sublayer of Qwen3-0.6B (sym INT4 g=128 artifacts from
 marlin_sym_quantize.py):
 
-  1. Rebuild the reference dequant Wq_ref = fp16((q - 8) * s)  — the exact
+  1. Rebuild the reference dequant Wq_ref = fp16((q - 8) * s)  - the exact
      fp16 semantics the Marlin kernel computes in registers.
   2. Pack with the OFFICIAL marlin.Layer.pack (patched build @1f25790) from
-     (Wq_ref, s) — i.e. exactly how B1 built its layers.
+     (Wq_ref, s) - i.e. exactly how B1 built its layers.
   3. UNPACK the packed B and permuted s with an independent inverse
      (serve_common.unpack_marlin_B / unpack_marlin_s, permutation tables
      imported from the marlin package itself) and assert:
        (i)   unpacked codes == stored q, bitwise, all elements;
        (ii)  unpacked scales == stored s, bitwise (int16 view);
        (iii) dequant(unpacked codes, unpacked scales) == Wq_ref, bitwise
-             (int16 view) — ZERO mismatches (the G-A gate).
+             (int16 view) - ZERO mismatches (the G-A gate).
   4. Record exact artifact bytes (B + s) => bpw must equal 4.1250.
-  5. Save the packed buffers to <layer>.marlin.safetensors — these exact
+  5. Save the packed buffers to <layer>.marlin.safetensors - these exact
      G-A-verified bytes are what the serving model loads.
 
 Gate-of-gates: before the real run, a corrupted-code case must FAIL the
@@ -25,7 +25,7 @@ Exit 0 + k5_logs/gate_A_PASS.json only if all 196 layers pass with 0
 mismatches.
 
 Usage:
-  source /workspace/BiLLM2/env/bin/activate
+  source /path/to/CRB/env/bin/activate
   CUDA_VISIBLE_DEVICES=1 python -u kernels/serve/verify_marlin_pack.py
 """
 

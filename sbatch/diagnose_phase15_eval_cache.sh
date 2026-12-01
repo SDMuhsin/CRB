@@ -8,7 +8,7 @@
 #
 # Specifically checks the things download_cache.sh now pre-warms:
 #   - C4 train AND validation shards via hf_hub_download
-#   - PTB Mikolov raw text files (train/test/valid.txt) — Phase 15 fix:
+#   - PTB Mikolov raw text files (train/test/valid.txt) - Phase 15 fix:
 #     HF `ptb_text_only` is script-only; raw Mikolov is the canonical source.
 #   - MMLU / HellaSwag / ARC-Easy / ARC-Challenge load_dataset caches
 #
@@ -45,7 +45,7 @@ export HF_HUB_OFFLINE=1
 DATASETS_CACHE="$BILLM_DOWNLOADS_DIR/datasets"
 
 echo "============================================"
-echo "Env — what the sbatch job sees"
+echo "Env - what the sbatch job sees"
 echo "============================================"
 for v in BILLM_DOWNLOADS_DIR HF_HOME HF_HUB_CACHE HF_DATASETS_CACHE \
          HF_HUB_OFFLINE TRANSFORMERS_OFFLINE HF_DATASETS_OFFLINE \
@@ -55,11 +55,11 @@ done
 echo "  DATASETS_CACHE (eval *.py)  = $DATASETS_CACHE"
 
 # ----------------------------------------------------------------------------
-# Section 1 — disk layout
+# Section 1 - disk layout
 # ----------------------------------------------------------------------------
 echo
 echo "============================================"
-echo "Section 1 — Per-dataset on-disk layout"
+echo "Section 1 - Per-dataset on-disk layout"
 echo "============================================"
 
 check_blob() {
@@ -72,24 +72,24 @@ check_blob() {
     fi
 }
 
-# C4 — both train and validation shards (Phase 15 added validation)
+# C4 - both train and validation shards (Phase 15 added validation)
 check_blob "C4 train shard"      "$BILLM_DOWNLOADS_DIR/datasets--allenai--c4/snapshots"
 ls "$BILLM_DOWNLOADS_DIR"/datasets--allenai--c4/snapshots/*/en/c4-train.00000-of-01024.json.gz 2>/dev/null \
     | sed 's/^/    train: /' || echo "    train: NOT FOUND"
 ls "$BILLM_DOWNLOADS_DIR"/datasets--allenai--c4/snapshots/*/en/c4-validation.00000-of-00008.json.gz 2>/dev/null \
     | sed 's/^/    val:   /' || echo "    val:   NOT FOUND"
 
-# PTB Mikolov raw text (Phase 15 — primary path)
+# PTB Mikolov raw text (Phase 15 - primary path)
 check_blob "PTB Mikolov train.txt" "$DATASETS_CACHE/ptb_mikolov/train.txt"
 check_blob "PTB Mikolov test.txt"  "$DATASETS_CACHE/ptb_mikolov/test.txt"
 check_blob "PTB Mikolov valid.txt" "$DATASETS_CACHE/ptb_mikolov/valid.txt"
 
-# Downstream eval datasets — load_dataset caches
+# Downstream eval datasets - load_dataset caches
 check_blob "MMLU cache"            "$DATASETS_CACHE/cais___mmlu"
 check_blob "HellaSwag cache"       "$DATASETS_CACHE/Rowan___hellaswag"
 check_blob "ARC cache (combined)"  "$DATASETS_CACHE/allenai___ai2_arc"
 
-# WikiText-2 — `download_cache.sh` calls load_dataset() WITHOUT cache_dir,
+# WikiText-2 - `download_cache.sh` calls load_dataset() WITHOUT cache_dir,
 # so wikitext lands under HF_DATASETS_CACHE (= $HF_HOME/datasets), not under
 # $BILLM_DOWNLOADS_DIR/datasets/. Check both; the loader probe in Section 2
 # is the authoritative answer regardless.
@@ -104,10 +104,10 @@ fi
 echo
 
 # ----------------------------------------------------------------------------
-# Section 2 — exercise the loaders the runners actually call
+# Section 2 - exercise the loaders the runners actually call
 # ----------------------------------------------------------------------------
 echo "============================================"
-echo "Section 2 — Loader probes (offline)"
+echo "Section 2 - Loader probes (offline)"
 echo "============================================"
 
 python3 - <<'PY'
@@ -127,7 +127,7 @@ def probe(label, fn):
         failures.append((label, type(e).__name__, str(e)[:200]))
         print(f"  FAIL: {label} -- {type(e).__name__}: {str(e)[:200]}")
 
-# Probe A — datautils.get_loaders for the three PPL datasets
+# Probe A - datautils.get_loaders for the three PPL datasets
 def probe_loader(name):
     from datautils import get_loaders
     # Tiny calibration (4 samples) so the .pt cache is cheap if it
@@ -141,7 +141,7 @@ probe("get_loaders('wikitext2')", lambda: probe_loader('wikitext2'))
 probe("get_loaders('c4')",        lambda: probe_loader('c4'))
 probe("get_loaders('ptb')",       lambda: probe_loader('ptb'))
 
-# Probe B — downstream eval datasets via load_dataset (the same call
+# Probe B - downstream eval datasets via load_dataset (the same call
 # the eval_*.py modules make under cache_dir = $BILLM_DOWNLOADS_DIR/datasets).
 def probe_dataset(repo_id, name=None, split=None):
     from datasets import load_dataset

@@ -11,8 +11,8 @@
  *
  * --derive  (G-DERIVE, all 196 tensors):
  *   fp slab: scalar walk of the v2 slab decodes bitwise-identical to the P1
- *            reference decode (dpka_ref_decode_row_rb) — full decode-equality.
- *   i8 slab: plane round-trip — the idx stream (b0/b1/m/s) recovered from the
+ *            reference decode (dpka_ref_decode_row_rb) - full decode-equality.
+ *   i8 slab: plane round-trip - the idx stream (b0/b1/m/s) recovered from the
  *            v2 slab equals a scalar R-B walk bitwise, and every cb record
  *            equals an independent scalar re-derivation (max/127 bf16-RNE
  *            scale + rounded levels) from the resident fp8 slots.
@@ -170,7 +170,7 @@ static void rb_row_idx(const DpkaResB *b, uint32_t r, uint8_t *idx_out)
 
 /* independent scalar re-derivation of one i8 cb record (spec: container
  * 12-slot order, q = rint(level/scale) clamped to ±127 stored +128, scale =
- * bf16-RNE(max|level|/127)) — written against the spec, not the packer */
+ * bf16-RNE(max|level|/127)) - written against the spec, not the packer */
 static void ref_quant_cb10(const uint8_t cb10[10], const uint16_t tab[256],
                            uint8_t rec[14])
 {

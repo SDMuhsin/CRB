@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Phase 6: Qwen3-8B speed benchmarks, BOTH frameworks, one sequential driver
 # (machine must be otherwise idle; run only after prep_8b.sh finished and
-# BEFORE any PPL runs — benches are the priority at 8B).
+# BEFORE any PPL runs - benches are the priority at 8B).
 #   Per quant: llama-bench -p 512 -n 128 -r 3 -t 1,6,12,24,48 (-o json/-oe md)
 #     + numactl --cpunodebind=0 point at -t 12 (membind EPERM in container)
 #     + for ik quants only: -rtr 1 run-time-repack point at -t 24
@@ -16,7 +16,7 @@ IK_BENCH="$ROOT/temp/ik_llama.cpp/build/bin/llama-bench"
 ML_GGUF="$ROOT/downloads/cpu_baselines/llama.cpp"
 IK_GGUF="$ROOT/downloads/cpu_baselines/ik_llama.cpp"
 BF16="$ML_GGUF/qwen3-8b-bf16.gguf"
-LOG_DIR="$ROOT/llmdocs/cpu_kernel/verify/cpu_baseline_logs"
+LOG_DIR="$ROOT/logs/cpu_kernel/verify/cpu_baseline_logs"
 PROGRESS="$LOG_DIR/phase6_bench_8b_progress.log"
 
 ML_QUANTS=(Q4_K_M Q2_K IQ2_XS)

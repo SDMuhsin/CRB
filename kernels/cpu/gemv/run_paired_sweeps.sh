@@ -6,9 +6,9 @@
 # before/between/after the sweeps of every round. Analysis: per-config
 # median-of-round-medians with min/max error bars; ik-vs-gemv ratios computed
 # WITHIN each round (paired ratios cancel common-mode contention).
-cd /workspace/BiLLM2 || exit 1
+cd /path/to/CRB || exit 1
 TS=$(date +%Y%m%d_%H%M%S)
-DIR=llmdocs/cpu_kernel_rnd/verify/p2b
+DIR=logs/cpu_kernel_rnd/verify/p2b
 LOG=$DIR/combined_paired_${TS}.log
 ROUNDS=${ROUNDS:-6}
 mkdir -p "$DIR"

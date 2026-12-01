@@ -1,5 +1,5 @@
 """
-Shared evaluation pipeline for the BiLLM2 quantization runners.
+Shared evaluation pipeline for the CRB quantization runners.
 
 After a runner finishes quantizing the model in-place, it calls
 `evaluate_and_log_all()` to produce the standard evaluation suite:
@@ -19,7 +19,7 @@ are tagged with `(dataset, metric)`:
     | mmlu / hellaswag             | accuracy   |
     | arc-easy / arc-challenge     | accuracy   |
 
-A single failed eval does not abort the others — exceptions are caught,
+A single failed eval does not abort the others - exceptions are caught,
 logged, and recorded as `value="FAILED:<ExceptionName>"` so partial CSV
 state is still useful.
 
@@ -70,7 +70,7 @@ def get_ppl_eval_fn(model_name: str):
     if "llama" in name or "danube" in name or "falcon" in name or "helium" in name or "olmo" in name:
         from eval_ppl_utils import llama_eval
         return llama_eval
-    if "qwen" in name or "smollm" in name:
+    if "qwen" in name or "smollm" in name or "phi-4" in name or "phi-3" in name or "gemma" in name:
         from eval_ppl_utils import qwen_eval
         return qwen_eval
     if "granite" in name:
@@ -115,7 +115,20 @@ def add_eval_cli(parser):
          help="Also evaluate on MMLU (5-shot, 57 subjects).")
     _add("--eval_hellaswag", action="store_true",
          help="Also evaluate on HellaSwag (0-shot).")
+    _add("--eval_tasks", type=str, default=None,
+         help="Opt-in extended downstream tasks (eval_ext.py), comma list "
+              "from piqa,winogrande,boolq,openbookqa,lambada_openai,gsm8k,"
+              "truthfulqa_mc2,arc_easy_house; 'ext' = all but "
+              "arc_easy_house; 'all' = every task. Independent of "
+              "--full_eval (which is unchanged).")
     return parser
+
+
+def _parse_tasks(spec):
+    if not spec:
+        return ()
+    from eval_ext import parse_task_list
+    return parse_task_list(spec)
 
 
 def resolve_eval_flags(args, primary_dataset=None):
@@ -144,6 +157,7 @@ def resolve_eval_flags(args, primary_dataset=None):
         "eval_mmlu": eval_mmlu,
         "eval_hellaswag": eval_hellaswag,
         "eval_arc": eval_arc,
+        "eval_tasks": _parse_tasks(getattr(args, "eval_tasks", None)),
         "ppl_eval_seqlen": getattr(args, "ppl_eval_seqlen", None),
     }
 
@@ -242,11 +256,12 @@ def evaluate_and_log_all(
     eval_arc=False,
     ppl_eval_seqlen=None,
     save_title_prefix=None,
+    eval_tasks=(),
 ):
     """Run the configured eval suite and append one CSV row per (dataset, metric).
 
     Designed to be called once per quantization, after the model is in its final
-    quantized state. Failures of individual evals do not abort the suite — each
+    quantized state. Failures of individual evals do not abort the suite - each
     failure is logged and a placeholder CSV row is written.
 
     Args:
@@ -259,6 +274,8 @@ def evaluate_and_log_all(
         quantization_time_s, notes: identifying columns for each CSV row.
         ppl_datasets: tuple of PPL dataset names to evaluate (de-duplicated).
         eval_mmlu, eval_hellaswag, eval_arc: whether to run each downstream eval.
+        eval_tasks: extra eval_ext.py task names (default: none). Each writes
+            its own rows (dataset=<task>); legacy rows are unaffected.
         ppl_eval_seqlen: override for PPL eval `model.seqlen` (default: keep).
         save_title_prefix: tag used in the legacy ./output/GLOBAL_*.json files.
     """
@@ -345,6 +362,35 @@ def evaluate_and_log_all(
             _record_failure(model_name, method, "arc-easy", "accuracy", e,
                             **_common_kwargs())
             _record_failure(model_name, method, "arc-challenge", "accuracy", e,
+                            **_common_kwargs())
+        finally:
+            _safe_to_cpu(model)
+
+    # ----- Extended tasks (opt-in, eval_ext.py) ----------------------------
+    for task in eval_tasks or ():
+        print(f"\n=== EXT task {task} ===")
+        try:
+            from eval_ext import eval_ext_task
+            res = eval_ext_task(model, model_name, dev, task,
+                                save_title=f"{save_title_prefix}_EXT")
+            kw = _common_kwargs()
+            base_note = kw.pop("notes") or ""
+
+            def _note(r):
+                n = (f"n={res['n']};split_n={res['split_n']};"
+                     f"correct={r.get('correct', '')};"
+                     f"stderr={r['stderr']:.6f};rule={res['rule']}"
+                     if "stderr" in r else
+                     f"n={res['n']};split_n={res['split_n']}")
+                return f"{base_note} | {n}" if base_note else n
+
+            _csv_row(model_name, method, task, res["primary_metric"],
+                     float(res["value"]), notes=_note(res), **kw)
+            for metric, r in res.get("extra", {}).items():
+                _csv_row(model_name, method, task, metric, float(r["value"]),
+                         notes=_note(r), **kw)
+        except Exception as e:  # noqa: BLE001
+            _record_failure(model_name, method, task, "accuracy", e,
                             **_common_kwargs())
         finally:
             _safe_to_cpu(model)

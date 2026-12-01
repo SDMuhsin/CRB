@@ -7,7 +7,7 @@ marlin_racefix.patch): the cp.async fetch in global_reduce is replaced by
 ld.volatile.global.v4 loads. The unpatched kernel has a measured data race
 (nondeterministic outputs, rms_rel up to 3e-2) on A40/CUDA-12.5 for M >= 512
 whenever column slices are k-split across threadblocks; see
-llmdocs/cuda_kernel/baselines/B1_int4_baseline.md. Patched source is vendored
+the int4 baseline notes. Patched source is vendored
 at kernels/third_party/marlin/. The patch changes memory-ordering only, not
 math; latency is at parity with the unpatched build.
 
@@ -30,8 +30,8 @@ Outputs: markdown table on stdout + raw JSON in
 kernels/bench/results_int4_baseline.json.
 
 Run (non-interactive):
-  source /workspace/BiLLM2/env/bin/activate
-  CUDA_VISIBLE_DEVICES=0 python /workspace/BiLLM2/kernels/bench/bench_int4_baseline.py
+  source /path/to/CRB/env/bin/activate
+  CUDA_VISIBLE_DEVICES=0 python /path/to/CRB/kernels/bench/bench_int4_baseline.py
 """
 
 import json

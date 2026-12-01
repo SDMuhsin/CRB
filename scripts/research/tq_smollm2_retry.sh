@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Wait for tq_chain to finish, then run the (fixed) SmolLM2 TesseraQ job on the 48G slice.
-set +e; cd /workspace/CRB || exit 1
+set +e; cd /path/to/CRB || exit 1
 source ./scripts/env/env_common.sh >/dev/null 2>&1
 export CUDA_VISIBLE_DEVICES=MIG-1d47bdbe-9b64-59b9-bae8-ae32bd1dfbe0
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
-LOG=/scratch/ckp908/crb/logs/rerun; D="$LOG/pipe_tq-chain.drv"
+LOG=/path/to/scratch/logs/rerun; D="$LOG/pipe_tq-chain.drv"
 for i in $(seq 1 180); do
   grep -q "### TQ CHAIN DONE" "$D" 2>/dev/null && break
   sleep 300

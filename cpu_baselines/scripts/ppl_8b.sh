@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Phase 6: Qwen3-8B wikitext-2-raw FULL-test perplexity, both frameworks,
-# one sequential driver in PRIORITY order (run only AFTER bench_8b.sh —
+# one sequential driver in PRIORITY order (run only AFTER bench_8b.sh -
 # PPL is timing-insensitive; benches need the idle machine first):
 #   1. mainline BF16 ANCHOR (needed for every ratio; ~1.5 h at 8B)
 #   2. ik IQ2_KL   3. mainline Q2_K   4. ik IQ2_KT
@@ -17,7 +17,7 @@ IK_PPL="$ROOT/temp/ik_llama.cpp/build/bin/llama-perplexity"
 ML_GGUF="$ROOT/downloads/cpu_baselines/llama.cpp"
 IK_GGUF="$ROOT/downloads/cpu_baselines/ik_llama.cpp"
 TEST="$ROOT/downloads/cpu_baselines/calib/wt2_test.raw"
-LOG_DIR="$ROOT/llmdocs/cpu_kernel/verify/cpu_baseline_logs"
+LOG_DIR="$ROOT/logs/cpu_kernel/verify/cpu_baseline_logs"
 PROGRESS="$LOG_DIR/phase6_ppl_8b_progress.log"
 
 # "fw:TAG" in priority order

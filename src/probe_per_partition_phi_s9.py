@@ -4,7 +4,7 @@ After S9's layer-0 smoke RED finding, this probe quantifies how much each
 partition contributes to the total Phi under DOML's per-partition Lloyd-Max
 (no pruning). The point: if the bulk partition (mask1) dominates Phi even
 without pruning, then SDOML's joint mask + Lloyd-Max applied to the bulk has
-to overcome a large fraction of total error simultaneously — and pruning
+to overcome a large fraction of total error simultaneously - and pruning
 half of the bulk's representational capacity is a heavy cost the joint
 optimization may not recover.
 

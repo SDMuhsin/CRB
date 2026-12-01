@@ -1,4 +1,4 @@
-/* P2b µbench for the DOML GEMV kernel — protocol mirrors kernels/cpu/bench_ik:
+/* P2b µbench for the DOML GEMV kernel - protocol mirrors kernels/cpu/bench_ik:
  *   - REAL tensors from the DPKA artifact (no synthetic weights)
  *   - cycled weight copies >= 384 MB so ny=1 streams from DRAM
  *   - threads pinned t -> CPU t (node0 = even, node1 = odd), weights
@@ -59,7 +59,7 @@ static void print_loadavg(void)
     fprintf(stderr, "LOADAVG %s", buf);
     double l1 = atof(buf);
     if (l1 > 1.0)
-        fprintf(stderr, "WARN: 1-min load %.2f > 1 — numbers from this run "
+        fprintf(stderr, "WARN: 1-min load %.2f > 1 - numbers from this run "
                         "are NOT citable\n", l1);
 }
 
@@ -276,7 +276,7 @@ static int bench_one(const Config *cfg, FILE *csv)
         double rms_ref = sqrt(ss_ref / (double)R);
         double max_nrm = max_abs / (rms_ref > 0 ? rms_ref : 1.0);
         double rms_rel = sqrt(ss_err / (ss_ref > 0 ? ss_ref : 1.0));
-        /* sanity guard only — the numeric gates live in gemv_test. i8 max_nrm
+        /* sanity guard only - the numeric gates live in gemv_test. i8 max_nrm
          * on real tensors measures up to ~7e-2 (single-output tails of the
          * ~0.7% RMS class), so the guard sits at 1.5e-1. */
         double tol = cfg->var == VAR_FP ? 2e-5 : 1.5e-1;

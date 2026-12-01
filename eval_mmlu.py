@@ -57,7 +57,7 @@ def format_mmlu_prompt(subject, few_shot_examples, question, choices):
 
 
 @torch.no_grad()
-def eval_mmlu(model, model_name, dev, save_title='UNNAMED_MMLU'):
+def eval_mmlu(model, model_name, dev, save_title='UNNAMED_MMLU', eval_split='test'):
     """
     Evaluate a model on MMLU (Massive Multitask Language Understanding).
 
@@ -72,11 +72,15 @@ def eval_mmlu(model, model_name, dev, save_title='UNNAMED_MMLU'):
 
     # Load MMLU dataset
     dataset = load_dataset("cais/mmlu", "all", cache_dir=_DATASETS_CACHE)
-    test_data = dataset['test']
+    test_data = dataset[eval_split]
     # Few-shot examples come from validation split
     try:
         dev_data = dataset['validation']
     except KeyError:
+        dev_data = dataset['dev']
+    if eval_split == 'validation':
+        # Scoring the validation split itself: take the shots from the
+        # disjoint 'dev' split so no item appears in its own prompt.
         dev_data = dataset['dev']
 
     use_cache = model.config.use_cache
@@ -134,6 +138,7 @@ def eval_mmlu(model, model_name, dev, save_title='UNNAMED_MMLU'):
         prediction = scores.argmax().item()
 
         correct = (prediction == answer)
+        import per_item as _pi; _pi.record('mmlu_' + eval_split, i, int(correct))
         total_correct += correct
         total += 1
 
@@ -147,6 +152,7 @@ def eval_mmlu(model, model_name, dev, save_title='UNNAMED_MMLU'):
             print(f"  [{i+1}/{len(test_data)}] Running accuracy: {total_correct/total:.4f}")
 
     overall_accuracy = total_correct / total
+    import per_item as _pi; _pi.flush('mmlu_' + eval_split)
 
     # Per-subject accuracy
     subject_accuracies = {}

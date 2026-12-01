@@ -1,7 +1,7 @@
-"""K5b GATE G-K5-3 — MODEL-SCALE Req-1 measurement of the DPK-served model.
+"""K5b GATE G-K5-3 - MODEL-SCALE Req-1 measurement of the DPK-served model.
 
 Protocol mirrored 1:1 from kernels/serve/measure_marlin_baseline.py (K5a),
-per the pre-registered contract in llmdocs/cuda_kernel/03_k5_serving_design.md:
+per the pre-registered contract in the K5 serving protocol:
 
   a. WEIGHTS-RESIDENT: clean allocator asserted (memory_allocated()==0
      before any CUDA work), full served model moved to GPU; memory_allocated
@@ -13,12 +13,12 @@ per the pre-registered contract in llmdocs/cuda_kernel/03_k5_serving_design.md:
      (assert_no_global_dequant) and by this component split: there is no
      [R, C] floating-point weight tensor anywhere in the resident bytes.
   b. FORWARD PEAK: one WikiText-2 batch (batch 1, seqlen 2048), 1 warmup +
-     3 measured repeats — peaks MUST be identical (determinism (d)).
+     3 measured repeats - peaks MUST be identical (determinism (d)).
   b2. FULL PPL eval loop (146 samples, protocol accounting) with its own
-     peak — also yields the W2A4 end-to-end PPL headline (G-K5-4 table).
+     peak - also yields the W2A4 end-to-end PPL headline (G-K5-4 table).
   c. nvidia-smi cross-check by per-process ROW-DIFF vs the pre-CUDA snapshot
      (container PID namespace != host; a foreign ~1330 MiB process may sit
-     on physical GPU 1 — reported, not hidden).
+     on physical GPU 1 - reported, not hidden).
 
 G-K5-3 PASS iff weights-resident AND forward-peak-abs AND PPL-loop-peak are
 ALL strictly below the K5a Marlin bar (read live from
@@ -29,7 +29,7 @@ Requires the G-K5-1 + G-K5-2 markers (correctness before any reported
 number, doc 00).
 
 Usage:
-  source /workspace/BiLLM2/env/bin/activate
+  source /path/to/CRB/env/bin/activate
   CUDA_VISIBLE_DEVICES=1 python -u kernels/serve/measure_dpk_serving.py
 """
 
@@ -77,7 +77,7 @@ def main():
     gates = {"gate_K5_1_marker": os.path.exists(GATE_K51_MARKER),
              "gate_K5_2_marker": os.path.exists(GATE_K52_MARKER)}
     if not args.skip_gate_check and not all(gates.values()):
-        raise SystemExit(f"correctness gates not passed yet: {gates} — run "
+        raise SystemExit(f"correctness gates not passed yet: {gates} - run "
                          "verify_dpk_model.py first")
 
     # ---- the K5a bar (read from the ledgered measurement, not hardcoded) --

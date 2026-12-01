@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Partition × Codebook-bits ablation — DEEP (full grid) — GPU 1.
+# Partition × Codebook-bits ablation - DEEP (full grid) - GPU 1.
 #
 # Runs 6 cells sequentially on cuda:1, all on meta-llama/Llama-3.2-1B:
 #   partition ∈ {1, 3} × codebook_bits ∈ {2, 3, 4}    (K = 4, 8, 16)
@@ -9,7 +9,7 @@
 # the params of Qwen3-0.6B; quant + eval scales roughly linearly.)
 #
 # Output:
-#   results/partition_K_ablation_llama3_1b.csv          (CSV — separate from main paper matrix)
+#   results/partition_K_ablation_llama3_1b.csv          (CSV - separate from main paper matrix)
 #   logs/partition_K_ablation/cuda1_*.log               (per-cell logs)
 #
 # Usage:
@@ -63,7 +63,7 @@ for cell in "${CELLS[@]}"; do
     if [[ -f "$CSV" ]]; then
         n=$(awk -F, -v m="$MODEL" -v t="$TAG" -v s="$SEED" '$2==m && $3==t && $8==s {c++} END{print c+0}' "$CSV" 2>/dev/null || echo 0)
         if [[ "$n" -ge 7 ]]; then
-            echo "[cuda${GPU_ID}] $(date +%H:%M:%S) SKIP $TAG on $MODEL — already has $n rows"
+            echo "[cuda${GPU_ID}] $(date +%H:%M:%S) SKIP $TAG on $MODEL - already has $n rows"
             continue
         fi
     fi

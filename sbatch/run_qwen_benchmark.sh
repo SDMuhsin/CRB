@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================================
-# Qwen3-0.6B — 2-bit & 1-bit PTQ benchmark suite (Nibi / Alliance Canada)
+# Qwen3-0.6B - 2-bit & 1-bit PTQ benchmark suite (Nibi / Alliance Canada)
 # ============================================================================
 #
 # Dispatches one sbatch job per quantization method on Qwen3-0.6B.
@@ -22,9 +22,9 @@
 #                                                   (~2.05 bpw)
 #     tesseraq      TesseraQ, bit=2, 250 optim iters (~2.25 bpw)
 #     pb-llm        PB-LLM partial binarization: xnor, low_frac=0.9,
-#                   high_bit=8 (~1.7 bpw — closest PB-LLM config to 2 bit)
+#                   high_bit=8 (~1.7 bpw - closest PB-LLM config to 2 bit)
 #     doml          DOML K=4 (Lloyd-Max 4-level) + GPTQ + structural
-#                   partition, magnitude salience (~2.06–2.15 bpw — flagship)
+#                   partition, magnitude salience (~2.06–2.15 bpw - flagship)
 #
 #   ~1 bit per weight ----------------------------------------------------
 #     doml-binary   DOML K=2 variant (~1.07 bpw)
@@ -86,11 +86,11 @@ MODEL_SHORT="qwen3_06b"
 DATASET="wikitext2"             # PPL eval dataset
 SEED=0
 
-# Shared CSV — all jobs append here with file-level locking.
+# Shared CSV - all jobs append here with file-level locking.
 CSV_NAME="${MODEL_SHORT}_ptq_benchmark.csv"
 CSV_ABS="$(pwd)/results/$CSV_NAME"
 
-# Nibi GRES strings. Verified against SLURM error message — short forms like
+# Nibi GRES strings. Verified against SLURM error message - short forms like
 # `1g.10gb` are NOT registered; you must use the full nvidia_h100_80gb_hbm3_*
 # prefix. Authoritative list of accepted GPU types on Nibi:
 #   h100                            (full 80 GB H100)
@@ -101,18 +101,18 @@ CSV_ABS="$(pwd)/results/$CSV_NAME"
 #   mi300a, a100, a5000, t4
 GPU_SMALL="--gres=gpu:nvidia_h100_80gb_hbm3_1g.10gb:1"
 GPU_MEDIUM="--gres=gpu:nvidia_h100_80gb_hbm3_2g.20gb:1"
-GPU_LARGE="--gres=gpu:nvidia_h100_80gb_hbm3_3g.40gb:1"    # 40 GB MIG — for lnq (Fisher + 1024×4096 saliency Hessians)
+GPU_LARGE="--gres=gpu:nvidia_h100_80gb_hbm3_3g.40gb:1"    # 40 GB MIG - for lnq (Fisher + 1024×4096 saliency Hessians)
 
-# Shared quantization hyperparameters (match existing BiLLM2 defaults /
+# Shared quantization hyperparameters (match existing CRB defaults /
 # published best settings for fair cross-method comparison at 2 bits).
 BLOCKSIZE=128
-SALIENT_METRIC="magnitude"      # per README / CONTEXT.md — DOML uses this
+SALIENT_METRIC="magnitude"      # per README / CONTEXT.md - DOML uses this
 LNQ_CALIB="redpajama"           # faithful GuidedQuant calibration
 LNQ_NSAMPLES=1024
 LNQ_SEQLEN=4096
 LNQ_NUM_GROUPS=4
 LNQ_NBITS=2
-# LeanQuant_nu — paper-faithful settings (arXiv:2407.10032, README 2-bit recipe)
+# LeanQuant_nu - paper-faithful settings (arXiv:2407.10032, README 2-bit recipe)
 LEANQUANT_CALIB="redpajama"     # same C4 shard the paper uses
 LEANQUANT_NSAMPLES=128
 LEANQUANT_SEQLEN=2048
@@ -129,7 +129,7 @@ TESSERAQ_NSAMPLES=512          # paper default (was 128); 4× more calibration d
 PBLLM_METHOD="xnor"             # PB-LLM partial-binarization variant
 PBLLM_LOW_FRAC=0.9              # fraction of weights kept binary (10% high-prec)
 PBLLM_HIGH_BIT=8                # high-precision tier bit width
-# SparseGPT (ICML 2023) — joint pruning + (optional) quantization SOTA literature
+# SparseGPT (ICML 2023) - joint pruning + (optional) quantization SOTA literature
 # baseline. Same calibration budget as LeanQuant_nu (paper Section 5: 128 × 2048
 # C4). The joint sparse+quant runs use the upstream LLaMA driver convention
 # (perchannel=True, sym=False, mse=False).
@@ -139,7 +139,7 @@ SPARSEGPT_SEQLEN=2048
 SPARSEGPT_PERCDAMP=0.01          # paper default
 SPARSEGPT_SPARSITY=0.5           # paper Table 1 setting
 
-# Methods to benchmark — one sbatch job per entry.
+# Methods to benchmark - one sbatch job per entry.
 techniques=(
     #"fp16"
     #"rtn-2bit"
@@ -160,7 +160,7 @@ techniques=(
     #"sdoml-s20"             # base SDOML at sparsity 0.2
     "sdoml_part_asym-s50"   # asymmetric SDOML+partition (S9 Pareto extension), s_bulk=0.5
     "sdoml_part_asym-s20"   # asymmetric SDOML+partition at sparsity 0.2 (S9 best Phi)
-    # SparseGPT (Frantar & Alistarh, ICML 2023) — joint sparse+quant SOTA baseline.
+    # SparseGPT (Frantar & Alistarh, ICML 2023) - joint sparse+quant SOTA baseline.
     # 4 entries: pure prune, paper joint setting, bpw-matched-vs-SDOML, structured.
     #"sparsegpt-s50"         # paper Table 1: 50% unstructured + fp16 (~9 bpw)
     #"sparsegpt-s50-w4"      # paper Table 4: 50% + 4-bit (joint, ~3.03 bpw)
@@ -214,7 +214,7 @@ get_job_resources() {
             ;;
         leanquant-nu)
             # 128×2048 activations (~512 MB on 0.6B) + per-row weighted k-means
-            # fit comfortably on 1g.10gb. Keeps CPU count higher than DOML —
+            # fit comfortably on 1g.10gb. Keeps CPU count higher than DOML -
             # k-means is GPU-vectorised but CPU is used for calibration
             # pre-tokenisation (flock-serialised against the shared cache).
             # Phase 16: RAM 16 → 24 GB.
@@ -244,7 +244,7 @@ get_job_resources() {
             ;;
         sparsegpt-s50|sparsegpt-s50-w4|sparsegpt-s50-w2|sparsegpt-2:4-w4)
             # SparseGPT joint sparse+(quant) baseline. Per-sublayer Hessian +
-            # Cholesky inverse + OBS column sweep — no Lloyd-Max, no AWQ init,
+            # Cholesky inverse + OBS column sweep - no Lloyd-Max, no AWQ init,
             # no Fisher. Smoke-measured on Qwen3-0.6B dev box A40: ~3.5 min
             # quantize / ~5 GB peak GPU. 1g.10gb (10 GB) is comfortable.
             gpu_resource="$GPU_SMALL"
@@ -253,7 +253,7 @@ get_job_resources() {
             ;;
         *)
             # fp16, rtn-2bit, gptq-2bit, sinq, doml, doml-binary, braq.
-            # Phase 16: RAM 16 → 24 GB even though prior runs succeeded —
+            # Phase 16: RAM 16 → 24 GB even though prior runs succeeded -
             # cheap insurance against eval-suite memory growth.
             gpu_resource="$GPU_SMALL"
             cpus=4
@@ -272,23 +272,23 @@ get_time_limit() {
     # b5≤168h. Walltimes are nudged off exact boundary values so SLURM
     # routes them unambiguously to the next-larger bucket.
     case $1 in
-        fp16)         echo "03:15:00" ;;  # b2 — eval only, no quantization (off b1 boundary)
-        rtn-2bit)     echo "03:30:00" ;;  # b2 — no GPTQ pass
+        fp16)         echo "03:15:00" ;;  # b2 - eval only, no quantization (off b1 boundary)
+        rtn-2bit)     echo "03:30:00" ;;  # b2 - no GPTQ pass
         gptq-2bit)    echo "04:00:00" ;;  # b2
         sinq)         echo "03:30:00" ;;  # b2
         pb-llm)       echo "04:30:00" ;;  # b2
-        doml)         echo "04:00:00" ;;  # b2 — 2-bit DOML, flagship method
-        doml-binary)  echo "04:00:00" ;;  # b2 — 1-bit variant
+        doml)         echo "04:00:00" ;;  # b2 - 2-bit DOML, flagship method
+        doml-binary)  echo "04:00:00" ;;  # b2 - 1-bit variant
         braq)         echo "04:00:00" ;;  # b2
-        tesseraq)     echo "14:00:00" ;;  # b3 — 12 h quantization + 2 h evals (was 12 h total)
-        lnq)          echo "08:00:00" ;;  # b2 — 6 h Fisher/refine + 2 h evals
-        leanquant-nu) echo "04:00:00" ;;  # b2 — measured 8.7 min on A40 + ~2 h evals + margin
-        sdoml-s50)             echo "04:00:00" ;;  # b2 — same envelope as DOML (S10 mirror)
+        tesseraq)     echo "14:00:00" ;;  # b3 - 12 h quantization + 2 h evals (was 12 h total)
+        lnq)          echo "08:00:00" ;;  # b2 - 6 h Fisher/refine + 2 h evals
+        leanquant-nu) echo "04:00:00" ;;  # b2 - measured 8.7 min on A40 + ~2 h evals + margin
+        sdoml-s50)             echo "04:00:00" ;;  # b2 - same envelope as DOML (S10 mirror)
         sdoml-s20)             echo "04:00:00" ;;  # b2
-        sdoml_part_asym-s50)   echo "16:00:00" ;;  # b3 — 2026-05-04 bump: jobs 13202949/13202950 TLE at 4h (52% complete); per-row loop is ~10× slower than S10 layer-0 estimate
+        sdoml_part_asym-s50)   echo "16:00:00" ;;  # b3 - 2026-05-04 bump: jobs 13202949/13202950 TLE at 4h (52% complete); per-row loop is ~10× slower than S10 layer-0 estimate
         sdoml_part_asym-s20)   echo "16:00:00" ;;  # b3
-        sparsegpt-s50)         echo "04:00:00" ;;  # b2 — smoke 4 min quantize on dev A40 + ~2 h evals + margin
-        sparsegpt-s50-w4)      echo "04:00:00" ;;  # b2 — same quant cost as s50
+        sparsegpt-s50)         echo "04:00:00" ;;  # b2 - smoke 4 min quantize on dev A40 + ~2 h evals + margin
+        sparsegpt-s50-w4)      echo "04:00:00" ;;  # b2 - same quant cost as s50
         sparsegpt-s50-w2)      echo "04:00:00" ;;  # b2
         sparsegpt-2:4-w4)      echo "04:00:00" ;;  # b2
         *)            echo "04:00:00" ;;
@@ -368,7 +368,7 @@ build_python_cmd() {
             echo "python3 -u run.py $MODEL $DATASET sdoml --sparsity 0.2 --blocksize $BLOCKSIZE --salient_metric $SALIENT_METRIC --seed $SEED --device cuda:0 $common_evals"
             ;;
         sdoml_part_asym-s50)
-            # S10 integration: asymmetric SDOML+partition (S9 mandate).
+            # S10 integration: asymmetric SDOML+partition (asymmetric variant).
             # s_bulk=0.5 applied to bulk partition; mid + salient dense.
             echo "python3 -u run.py $MODEL $DATASET sdoml_partition --sparsity 0.5 --sdoml_asymmetric --blocksize $BLOCKSIZE --salient_metric $SALIENT_METRIC --seed $SEED --device cuda:0 $common_evals"
             ;;
@@ -389,7 +389,7 @@ build_python_cmd() {
             ;;
         sparsegpt-s50-w2)
             # SparseGPT @ 50% + 2-bit (bpw-matched ≈ 2.03 bpw vs SDOML 2.06,
-            # DOML 2.09). Likely catastrophically collapses on small models —
+            # DOML 2.09). Likely catastrophically collapses on small models -
             # that IS the SDOML paper claim.
             echo "python3 -u src/run_sparsegpt.py $MODEL $DATASET --sparsity $SPARSEGPT_SPARSITY --nbits 2 --percdamp $SPARSEGPT_PERCDAMP --true_sequential --calib_dataset $SPARSEGPT_CALIB --nsamples $SPARSEGPT_NSAMPLES --seqlen $SPARSEGPT_SEQLEN --seed $SEED --device cuda:0 $common_evals"
             ;;
@@ -514,7 +514,7 @@ module load gcc arrow scipy-stack cuda cudnn
 source ./env/bin/activate
 # Note: the venv legitimately borrows idna / certifi / safetensors / yaml /
 # tqdm / accelerate / typing_extensions from \$HOME/.local/. Do NOT set
-# PYTHONNOUSERSITE=1 here — it would break the import chain. The
+# PYTHONNOUSERSITE=1 here - it would break the import chain. The
 # torchvision/torchaudio ABI crash was fixed by uninstalling those two
 # specifically (./sbatch/fix_venv_torchvision.sh).
 
@@ -534,10 +534,10 @@ if [[ "\$CACHE_ROOT" != "\$(pwd)/downloads" && ! -L ./downloads && ! -e ./downlo
 fi
 
 # Project-level override read by datautils.py / run.py / PB-LLM / src/run_*.py
-# — replaces every hardcoded ./downloads/... path with an absolute scratch path.
+# - replaces every hardcoded ./downloads/... path with an absolute scratch path.
 export BILLM_DOWNLOADS_DIR="\$CACHE_ROOT/downloads"
 
-# HF_HUB_CACHE must equal BILLM_DOWNLOADS_DIR — see download_cache.sh comment
+# HF_HUB_CACHE must equal BILLM_DOWNLOADS_DIR - see download_cache.sh comment
 # for the rationale (AutoTokenizer.from_pretrained has no cache_dir override).
 export HF_HOME="\$CACHE_ROOT/hf"
 export HF_HUB_CACHE="\$BILLM_DOWNLOADS_DIR"
@@ -563,7 +563,7 @@ mkdir -p "\$HF_HOME" "\$HF_DATASETS_CACHE" "\$HF_HUB_CACHE" "\$TORCH_HOME" \\
          "\$NUMBA_CACHE_DIR" "\$PIP_CACHE_DIR" "\$XDG_CACHE_HOME" "\$TMPDIR" \\
          "\$BILLM_DOWNLOADS_DIR"
 
-# Compute nodes have no internet — caches must be pre-warmed via download_cache.sh.
+# Compute nodes have no internet - caches must be pre-warmed via download_cache.sh.
 export HF_DATASETS_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
 export HF_HUB_OFFLINE=1
@@ -599,24 +599,24 @@ echo "CUDA_VISIBLE_DEVICES=\$CUDA_VISIBLE_DEVICES"
 # Sanity check: Qwen3 must be importable. If this fails the job aborts early
 # instead of 40 min into a partial run.
 python -c "from transformers.models.qwen3 import Qwen3ForCausalLM; import transformers; print('transformers', transformers.__version__)" || {
-    echo "FATAL: Qwen3ForCausalLM not importable — transformers is too old (<4.51)."
+    echo "FATAL: Qwen3ForCausalLM not importable - transformers is too old (<4.51)."
     exit 1
 }
 # Verify model snapshot actually exists before going offline.
 ls -d "\$BILLM_DOWNLOADS_DIR"/models--*Qwen3* 2>/dev/null || {
-    echo "FATAL: no Qwen3 snapshot under \$BILLM_DOWNLOADS_DIR — run ./sbatch/download_cache.sh first."
+    echo "FATAL: no Qwen3 snapshot under \$BILLM_DOWNLOADS_DIR - run ./sbatch/download_cache.sh first."
     exit 1
 }
 # Verify refs/main was written. Without this file, \`AutoModelForCausalLM.from_pretrained\`
 # under HF_HUB_OFFLINE=1 can raise LocalEntryNotFoundError for config.json
-# (observed: job 12501760 pb-llm, 2026-04-20 13:08 — cache downloaded Apr 16,
+# (observed: job 12501760 pb-llm, 2026-04-20 13:08 - cache downloaded Apr 16,
 # refs/main not written until Apr 20 14:05 when the snapshot_download
 # local_files_only=True fix landed in download_cache.sh). Fail loud early
 # rather than burn GPU time just to die at model load.
 for _refs in "\$BILLM_DOWNLOADS_DIR"/models--*Qwen3*/refs/main; do
     [ -s "\$_refs" ] || {
         echo "FATAL: \$_refs missing or empty."
-        echo "       Re-run ./sbatch/download_cache.sh (commit 6d7eb56 or later — must do"
+        echo "       Re-run ./sbatch/download_cache.sh (commit 6d7eb56 or later - must do"
         echo "       snapshot_download(..., local_files_only=True) as second pass)."
         exit 1
     }

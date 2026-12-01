@@ -57,7 +57,7 @@ sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "src"))
 os.environ.setdefault(
     "BILLM_BENCH_CSV",
-    os.path.join(REPO, "llmdocs/cuda_kernel/verify/scratch_results.csv"))
+    os.path.join(REPO, "logs/cuda_kernel/verify/scratch_results.csv"))
 
 import torch  # noqa: E402
 
@@ -74,7 +74,7 @@ BLK = 128
 LAYERS = [0, 9, 18, 27]
 NAMES = ["self_attn.q_proj", "self_attn.o_proj", "mlp.gate_proj", "mlp.down_proj"]
 ALPHAS = [0.15, 0.3, 0.5, 0.7, 0.9, 1.1, 1.3, 1.6, 2.0, 2.5, 3.0, 4.0]
-OUT_JSON = os.path.join(REPO, "llmdocs/cuda_kernel/verify/rd_probe_results.json")
+OUT_JSON = os.path.join(REPO, "logs/cuda_kernel/verify/rd_probe_results.json")
 FP8_BITS = 8.0  # codebook/scale levels stored as fp8
 
 

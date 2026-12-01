@@ -1,6 +1,6 @@
 """
 SINQ: Sinkhorn-Normalized Quantization for Calibration-Free Low-Precision LLM Weights
-Huawei, 2025 — Standalone implementation for apples-to-apples comparison with DOML
+Huawei, 2025 - Standalone implementation for apples-to-apples comparison with DOML
 
 Based on: https://github.com/huawei-csl/SINQ
 Paper: https://arxiv.org/abs/2509.22944
@@ -12,7 +12,7 @@ Core algorithm:
   3. Round-to-nearest quantization on the normalized matrix
   4. Dual-scale dequantization: W_recon = (W_q - z) * scale * mu2 * mu1
 
-NOTE: SINQ is calibration-free — no forward passes through the model needed.
+NOTE: SINQ is calibration-free - no forward passes through the model needed.
 This is the core SINQ method (not A-SINQ which adds AWQ calibration).
 
 Usage:
@@ -215,7 +215,7 @@ def tiled_quant_rectangle(M, min_max, block, method='sinq'):
 
     # Combine: Q is (H, W), s1 is (H*n_w, 1), s2 is (1, W), z is (H*n_w, 1)
     Q = torch.cat(Q_tiles, dim=1)  # (H, W)
-    s1 = torch.cat(s1_tiles, dim=0)  # (H*n_w, 1) — actually per-tile per-row
+    s1 = torch.cat(s1_tiles, dim=0)  # (H*n_w, 1) - actually per-tile per-row
     s2 = torch.cat(s2_tiles, dim=1)  # (1, W)
     z = torch.cat(z_tiles, dim=0)  # (H*n_w, 1)
 
@@ -330,7 +330,7 @@ def get_linear_layers(model):
     layers = {}
     for name, module in model.named_modules():
         if isinstance(module, nn.Linear):
-            # Skip lm_head (output projection) — same as SINQ's _IGNORE_LINEAR
+            # Skip lm_head (output projection) - same as SINQ's _IGNORE_LINEAR
             if 'lm_head' in name:
                 continue
             layers[name] = module

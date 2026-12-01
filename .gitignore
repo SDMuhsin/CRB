@@ -1,39 +1,54 @@
-env
-**pycache**
-./gptq/**pycache**
-./gptq/**output**
-cache
-output
-downloads
-**output**
-./src/plot_**
+# Python
+__pycache__/
+*.pyc
+env/
 
+# Local caches, downloads and run outputs
+cache/
+downloads
+output
+**/output/
+logs/
+temp/
+result
+results/
+frozen_ref*
+
+# Data and generated artifacts
+*.log
+*.csv
+*.json
+*.jsonl
+*.zip
+*.pt
+*.npz
+*.npy
+*.safetensors
+*.dpka
+!gptq/zeroShot/tasks/local_datasets/**
+
+# Local patches and notes
+*.patch
+!scripts/research/*/*_upstream_*.patch
+*.diff
+/notes/
+queue.txt
+
+# Exploratory experiment lanes (kept local)
+scripts/research/onebit/
+scripts/research/fast/
+scripts/research/gap/
+src/abl/
 
 # LaTeX build artifacts
-crb_architecture.pdf
-crb_architecture.aux
-crb_architecture.log
-crb_architecture.tex
-
-# IDE files
-llmdocs
-test*
+*.aux
 *.bib
 *.tex
-result
-
-
-
-logs
-results
-temp/
-.claude
-CLAUDE.md
+crb_architecture.pdf
+./src/plot_*
 
 # Secrets
 .hf_token
-
-!cpu_baselines/results/
-!cpu_baselines/results/*.csv
-*.log
-frozen_ref**
+.quota_probe_*
+kernels/cpu/bench_ik/VALIDATION.md
+!kernels/third_party/*.patch

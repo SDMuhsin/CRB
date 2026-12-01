@@ -2,7 +2,7 @@
  *
  * default mode (15 real tensors: layers 0/14/27 x 5 shapes, ny=512):
  *   G-NUM-P3  GEMM output vs (P1 C reference decode -> fp64 GEMM), per
- *             tensor: total rms_rel <= 1.2e-2 (tolerance fixed in the brief
+ *             tensor: total rms_rel <= 1.2e-2 (tolerance fixed in advance
  *             BEFORE benching) + level-only / act-only breakdown
  *   G-XQ      kernel activation quantizer bitwise == scalar spec (values,
  *             panel-order permutation, dx, b2), all (y, j)
@@ -21,7 +21,7 @@
  *
  * --bpw     (G-BPW-P3): resident re-assert (the i8 slab aggregate over all
  *           196 tensors, must equal P2c's 2.6535 <= 2.70) + transient
- *           working-memory table (panel/xq/C bytes — per call, reused
+ *           working-memory table (panel/xq/C bytes - per call, reused
  *           scratch, never weight-persistent).
  *
  * usage: gemm_test [--mt] [--derive|--bpw] [--ny N] [artifact.dpka]
@@ -232,7 +232,7 @@ static int run_bpw(DpkaFile *f, uint32_t ny)
     }
     double bpw = 8.0 * (double)slab_i8 / (double)tot_w;
     printf("G-BPW-P3 resident: i8-slab aggregate %.4f bpw over %u tensors "
-           "(%llu weights) — unchanged from P2c, gate <= 2.70: %s\n",
+           "(%llu weights) - unchanged from P2c, gate <= 2.70: %s\n",
            bpw, f->n_tensors, (unsigned long long)tot_w,
            bpw <= 2.70 ? "PASS" : "FAIL");
     printf("transient working memory (per GEMM call, reused scratch, never "

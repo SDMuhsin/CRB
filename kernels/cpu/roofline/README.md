@@ -3,7 +3,7 @@
 Purpose: measure the machine's actual limits to set physics-based expectations for
 (a) a weight-streaming GEMV decode kernel at ~2.2-3.4 bits/weight and
 (b) an int8 VNNI GEMM prefill kernel.
-Report: `llmdocs/cpu_kernel_rnd/ROOFLINE.md`. Raw logs: `llmdocs/cpu_kernel_rnd/verify/roofline/`.
+Raw logs: `logs/cpu_kernel_rnd/verify/roofline/`.
 
 ## Box (verified via lscpu / numactl / sysfs)
 
@@ -52,7 +52,7 @@ Report: `llmdocs/cpu_kernel_rnd/ROOFLINE.md`. Raw logs: `llmdocs/cpu_kernel_rnd/
 ```
 
 Each phase checks 1-min load <= 1.0 before starting and logs to
-`llmdocs/cpu_kernel_rnd/verify/roofline/<phase>_<timestamp>.log`; parsed CSVs land in
+`logs/cpu_kernel_rnd/verify/roofline/<phase>_<timestamp>.log`; parsed CSVs land in
 `results/`. GB/s everywhere = 1e9 bytes/s.
 
 ## Known caveats

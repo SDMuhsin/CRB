@@ -1,9 +1,9 @@
 #!/bin/bash
-# Phase 2: Empirical Landscape — Run all baselines
+# Phase 2: Empirical Landscape - Run all baselines
 # 2 models × 4 methods × 3 seeds = 24 quantization runs
 set -e
 
-cd /workspace/BiLLM2
+cd /path/to/CRB
 source env/bin/activate
 
 RESULTS_DIR="results/phase2_landscape"

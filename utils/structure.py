@@ -27,7 +27,7 @@ def structural_guassian_distribution(tmp, H=None, metric="magnitude", up_lim=30,
         optimal_split, mask3 = structural_searching(
             target_weights, up_lim, orders=orders, col_scale=col_scale)
     else:
-        # NOTE: keep this call byte-identical to the pre-actmag code — the
+        # NOTE: keep this call byte-identical to the pre-actmag code - the
         # K2 dump path (kernels/pack/doml_dump.py:_sgd_wrapper) and other
         # monkeypatch wrappers only accept the original signature.
         optimal_split, mask3 = structural_searching(target_weights, up_lim, orders=orders)
@@ -41,8 +41,8 @@ def actmag_col_scale(layer, st, ed, metric):
     """CRB_SALIENT_METRIC=actmag helper: column-slice [st:ed) of the AWQ
     activation scale stashed on `layer` (a plain `_crb_actmag_s` attribute set
     by kernels/pack/awq_transform.attach_selection_scales; full in_features
-    length, float32, CPU). Returns None — i.e. the caller must NOT pass a
-    col_scale kwarg, keeping the legacy call byte-identical — unless
+    length, float32, CPU). Returns None - i.e. the caller must NOT pass a
+    col_scale kwarg, keeping the legacy call byte-identical - unless
     metric == "actmag" AND this linear is covered by the AWQ v1 norm-group
     scope (q/k/v/gate/up; o_proj and down_proj have no stash and fall back to
     the plain magnitude ranking)."""

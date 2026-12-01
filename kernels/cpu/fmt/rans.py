@@ -3,7 +3,7 @@
 This is the DPKA v1 artifact m-plane coder. Pure Python + stdlib; the C
 decoder in kernels/cpu/fmt/dpka_load.c implements the identical decode loop.
 
-Specification (normative — precise enough to reimplement):
+Specification (normative - precise enough to reimplement):
   - Alphabet: bits {0, 1}. bit=1 means "tail" membership.
   - Probability model: STATIC per stream. f1 = frequency of bit 1 out of
     M = 2^PROB_BITS (PROB_BITS = 15); f0 = M - f1; 1 <= f1 <= M-1.
@@ -76,7 +76,7 @@ def decode_bits(stream: bytes, n: int, f1: int) -> bytearray:
     """Inverse of encode_bits. Returns bytearray of n 0/1 values.
 
     Asserts the termination invariant (final state == RANS_L, all bytes
-    consumed) — any corruption or wrong (n, f1) trips it.
+    consumed) - any corruption or wrong (n, f1) trips it.
     """
     assert 1 <= f1 <= M - 1
     f0 = M - f1

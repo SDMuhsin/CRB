@@ -1,4 +1,4 @@
-# bench_ik — competitor-kernel microbenchmark harness (ik_llama.cpp iqk_mul_mat)
+# bench_ik - competitor-kernel microbenchmark harness (ik_llama.cpp iqk_mul_mat)
 
 Standalone, placement-fair microbenchmark for the ik_llama.cpp CPU matmul engine,
 so future DOML kernels can be compared per-shape against the strongest existing
@@ -13,7 +13,7 @@ bool iqk_mul_mat(long Nx, long Ny, long ne00,
 
 exactly the way `ggml_compute_forward_mul_mat` does (every thread calls it with
 its `(ith, nth)`; one barrier per call group). See
-`llmdocs/cpu_kernel_rnd/IK_KERNEL_ANATOMY.md` §6 for the extraction plan this
+the ik_llama.cpp kernel sources for the extraction plan this
 implements, and `kernels/cpu/roofline/README.md` for the placement discipline
 it follows.
 
@@ -24,7 +24,7 @@ it follows.
 | `iq2_kl` | `GGML_TYPE_IQ2_KL` (157) | 2.7031 | direct GEMV (LUT unpack) | on-the-fly convert to Q8_K_R16 + VNNI GEMM |
 | `q2_k` | `GGML_TYPE_Q2_K` (10) | 2.6250 | direct GEMV | on-the-fly convert to Q8_K_R16 + VNNI GEMM |
 | `q2_k_r4` | `GGML_TYPE_Q2_K_R4` (210) | 2.6250 | direct 4-row-interleaved GEMV | direct (no conversion; R4 kernels serve all Ny) |
-| `q8_k_r16` | `GGML_TYPE_Q8_K_R16` (397) | 8.0625 | direct | direct — this is the *raw* r16 VNNI GEMM, i.e. the Ny>=32 IQ2_KL/Q2_K pipeline **without** the conversion cost |
+| `q8_k_r16` | `GGML_TYPE_Q8_K_R16` (397) | 8.0625 | direct | direct - this is the *raw* r16 VNNI GEMM, i.e. the Ny>=32 IQ2_KL/Q2_K pipeline **without** the conversion cost |
 
 - Activation type is `GGML_TYPE_Q8_K` (15) for **all four** weight types
   (verified against `expected_type_B` in `iqk_gemm_kquants.cpp` /
@@ -46,7 +46,7 @@ it follows.
 
 Requires the CPU-only Release build of `temp/ik_llama.cpp` @ 7937465ff15a
 (`cmake -B build -DGGML_CUDA=OFF -DGGML_NATIVE=ON`, as
-`cpu_baselines/scripts/build_ikllamacpp.sh` does — `libggml.so` must exist
+`cpu_baselines/scripts/build_ikllamacpp.sh` does - `libggml.so` must exist
 under `temp/ik_llama.cpp/build/ggml/src/`). Then:
 
 ```bash
@@ -60,7 +60,7 @@ g++ -O2 -g -march=native -std=c++17 -fopenmp \
     -I../../../temp/ik_llama.cpp/ggml/include -I../../../temp/ik_llama.cpp/ggml/src \
     -o bench_ik bench_ik.cpp \
     -L../../../temp/ik_llama.cpp/build/ggml/src -lggml \
-    -Wl,-rpath,/workspace/BiLLM2/temp/ik_llama.cpp/build/ggml/src -fopenmp -pthread
+    -Wl,-rpath,/path/to/CRB/temp/ik_llama.cpp/build/ggml/src -fopenmp -pthread
 ```
 
 All symbols (`iqk_mul_mat`, `iqk_dequant_type`, `quantize_*`,
@@ -108,14 +108,14 @@ Qwen3-0.6B shapes covered by `--sweep` (7 matmuls, 5 unique shapes):
   `roofline/stream_read`). Expect ~100% node0 at 1 thread, ~50/50 at 24.
 - `numactl --membind` is EPERM in this container; before any *citable* run,
   free the page cache with `kernels/cpu/roofline/hog 102400` or first-touch
-  can silently land on the wrong node — then confirm via the PLACEMENT line.
+  can silently land on the wrong node - then confirm via the PLACEMENT line.
 
 ## Metrics
 
 Per rep (CSV): `secs`, `ns_call` (per call-group, includes the one omp
 barrier that ggml also pays per node), `weight_GBps` (= Nx*strideA bytes of
-*quantized weights* streamed per call / time — the decode-relevant number),
-`GMACs` (= Nx*ne00*Ny MAC / time — the prefill-relevant number). SUMMARY line
+*quantized weights* streamed per call / time - the decode-relevant number),
+`GMACs` (= Nx*ne00*Ny MAC / time - the prefill-relevant number). SUMMARY line
 reports median [min,max] over reps and calls/s ("GEMV/s" at ny=1).
 
 ## Correctness model (what --validate proves)
@@ -128,7 +128,7 @@ harness plumbing (strides, types, threading), not kernel quality.
   does exact integer arithmetic on those very values -> observed max err
   ~1e-6 of ref RMS (pure fp32 accumulation-order noise).
 - Convert paths (`iq2_kl`/`q2_k` at ny>=32): the engine re-quantizes weights
-  to Q8_K_R16 on the fly (a second int8 rounding, by design — anatomy doc
+  to Q8_K_R16 on the fly (a second int8 rounding, by design - anatomy doc
   §4.3) -> observed ~0.45% RMS rel err. Expected, and matches the format's
   real inference behavior.
 

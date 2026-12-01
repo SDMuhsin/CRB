@@ -35,7 +35,7 @@ File layout (little-endian throughout):
         (every payload 64-byte aligned)
   payloads...
 
-Edge cases REJECTED at export (absent in this dump, per brief):
+Edge cases REJECTED at export (absent in this dump):
   pad columns (C != C_orig), short last group (C % g != 0),
   mmode != "element" (colmem), cbdtype != float8_e4m3fn, NaN fp8 in cb.
 
@@ -98,7 +98,7 @@ def process_tensor(dump_dir, name):
     R, C, C_orig, g, NG = (meta["R"], meta["C"], meta["C_orig"],
                            meta["g"], meta["NG"])
 
-    # ---- edge-case rejection (brief: assert, do not implement speculatively)
+    # ---- edge-case rejection (assert, do not implement speculatively)
     assert meta["mmode"] == "element", \
         f"{name}: mmode={meta['mmode']!r} (colmem) not supported by DPKA v1"
     assert meta["cbdtype"] == "float8_e4m3fn", \

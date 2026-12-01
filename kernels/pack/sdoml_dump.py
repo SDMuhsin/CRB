@@ -1,4 +1,4 @@
-"""SDOML honest-bpw deliverable 1 — passthrough-dump harness + SDPK packer.
+"""SDOML honest-bpw deliverable 1 - passthrough-dump harness + SDPK packer.
 
 Produces one `<layer_name>.sdpk.safetensors` container per quantized sublayer
 of a real SDOML base run (`run.py … sdoml`, partition=1, is_sdoml branch in
@@ -19,9 +19,9 @@ honest-bpw tool re-derives + counts the code stream.
 
 Container file `<layer_name>.sdpk.safetensors`:
   tensors:
-    wq          : bf16  [R, C]              — the final quantized layer weight
-    mask_packed : uint8 [ceil(R*C/8)]       — np.packbits(mask.flatten(), big)
-    cb          : bf16  [R, NG, K]          — per (row, block) codebook levels
+    wq          : bf16  [R, C]              - the final quantized layer weight
+    mask_packed : uint8 [ceil(R*C/8)]       - np.packbits(mask.flatten(), big)
+    cb          : bf16  [R, NG, K]          - per (row, block) codebook levels
   metadata JSON "meta":
     {R, C, NG, K, blocksize, sparsity, n_kept, layer_name, model_name}
 
@@ -59,7 +59,7 @@ import time
 REPO = os.environ.get("CRB_REPO") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_DUMP_DIR = os.path.join(
     REPO, "downloads", "doml_dumps", "qwen3-0.6b", "sdoml-s50")
-VERIFY_DIR = os.path.join(REPO, "llmdocs", "cuda_kernel", "verify")
+VERIFY_DIR = os.path.join(REPO, "logs", "cuda_kernel", "verify")
 
 # Must be set before run.py / csv_utils are imported.
 os.environ.setdefault(
@@ -80,12 +80,23 @@ EXPECTED_SUBLAYERS = 196  # 7 linears x n_blocks; recomputed by set_model()
 
 
 def _run_argv(model_name, sparsity):
-    return [
-        "run.py", model_name, "wikitext2", "sdoml",
+    # Ablation pass-throughs (2026-07-25): unset env = byte-identical to the
+    # paper recipe (wikitext2 calib, n_iter 20, run.py default seed).
+    calib = os.environ.get("CRB_SDOML_CALIB", "wikitext2")
+    n_iter = os.environ.get("CRB_SDOML_NITER", "20")
+    argv = [
+        "run.py", model_name, calib, "sdoml",
         "--blocksize", "128", "--salient_metric", "magnitude",
         "--device", "cuda:0", "--sparsity", str(sparsity),
-        "--sdoml_n_iter", "20",
+        "--sdoml_n_iter", n_iter,
     ]
+    if os.environ.get("CRB_SDOML_SEED"):
+        argv += ["--seed", os.environ["CRB_SDOML_SEED"]]
+    if os.environ.get("CRB_SDOML_BITS"):
+        # 2026-07-27: K = 2**bits passthrough (unset = paper-recipe K=4);
+        # downstream pack tools are K-generic (K read from each manifest).
+        argv += ["--codebook_bits", os.environ["CRB_SDOML_BITS"]]
+    return argv
 
 
 # run.py argv for the sdoml dump run (default = the original 0.6B s=0.5 run).
@@ -95,7 +106,7 @@ RUN_ARGV = _run_argv(MODEL_NAME, 0.5)
 def set_model(model_name, sparsity):
     """2026-07-20 (mirrors doml_group_refit's H17-A set_model): retarget the
     dump run at `model_name`/`sparsity` and derive EXPECTED_SUBLAYERS from
-    the model config (7 linears per decoder block — the old 196 constant
+    the model config (7 linears per decoder block - the old 196 constant
     assumed the 0.6B/1.7B 28-block coincidence, which 4B's 36 blocks breaks).
     Defaults keep the original 0.6B s=0.5 behavior identical."""
     global MODEL_NAME, RUN_ARGV, EXPECTED_SUBLAYERS
@@ -332,7 +343,7 @@ def main_run(dump_dir):
     def _watchdog():
         time.sleep(300)
         if STATE["n_layers"] == 0 and not STATE["blocks"]:
-            print("SDDUMP FATAL: no captures after 300 s — hooks dead; "
+            print("SDDUMP FATAL: no captures after 300 s - hooks dead; "
                   "aborting.", file=sys.stderr, flush=True)
             os._exit(17)
 

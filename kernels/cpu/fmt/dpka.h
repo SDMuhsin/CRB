@@ -1,4 +1,4 @@
-/* DPKA v1 — DOML packed-kernel artifact: format definition + loader API.
+/* DPKA v1 - DOML packed-kernel artifact: format definition + loader API.
  *
  * The artifact is ONE mmap-able file per model (written by dpka_export.py;
  * layout documented in that file's docstring and in P1_REPORT.md).

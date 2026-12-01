@@ -3,12 +3,12 @@
 # {hog page-cache purge -> A -> B} on 2048x1024 ny=512 threads=24 only,
 # A/B = {bench_ik iq2_kl, doml3 gemm_bench} in alternating order per round.
 # Each round also runs a gemm_bench --split rep set (diagnostic: quant /
-# convert / GEMM phase split — required alongside the checkpoint verdict).
+# convert / GEMM phase split - required alongside the checkpoint verdict).
 # Evidence (uptime, 10-s busy%, pgrep) before/between/after per round.
 # Pass bar: within-round ratio ours/iq2_kl <= 1.00 (median of rounds).
-cd /workspace/BiLLM2 || exit 1
+cd /path/to/CRB || exit 1
 TS=$(date +%Y%m%d_%H%M%S)
-DIR=llmdocs/cpu_kernel_rnd/verify/p3
+DIR=logs/cpu_kernel_rnd/verify/p3
 LOG=$DIR/checkpoint_paired_${TS}.log
 ROUNDS=${ROUNDS:-6}
 mkdir -p "$DIR"

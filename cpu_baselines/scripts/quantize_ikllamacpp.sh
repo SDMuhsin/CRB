@@ -14,7 +14,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 IK_DIR="$ROOT/temp/ik_llama.cpp"
 GGUF_DIR="$ROOT/downloads/cpu_baselines/ik_llama.cpp"
 IMATRIX="$GGUF_DIR/qwen3-0.6b-wt2train.ik.imatrix"
-LOG_DIR="$ROOT/llmdocs/cpu_kernel/verify/cpu_baseline_logs"
+LOG_DIR="$ROOT/logs/cpu_kernel/verify/cpu_baseline_logs"
 SRC="$ROOT/downloads/cpu_baselines/llama.cpp/qwen3-0.6b-bf16.gguf"
 QBIN="$IK_DIR/build/bin/llama-quantize"
 

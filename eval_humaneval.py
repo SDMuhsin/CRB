@@ -85,7 +85,7 @@ def eval_humaneval(model, model_name, dev, save_title='UNNAMED_HUMANEVAL'):
     concatenates with the prompt, and executes test cases to check correctness.
 
     Note: General language models (e.g., OPT) that are not trained for code
-    will typically score 0% — this is expected, not anomalous.
+    will typically score 0% - this is expected, not anomalous.
     """
     print("Evaluating on HumanEval (pass@1, greedy) ...")
 

@@ -34,7 +34,7 @@ from modelutils import find_layers
 
 def crb_diagnostic(W_block, mask3, lam=1e-5, corr_damp=0.1):
     """
-    Run CRB v7 with diagnostic output — returns reconstruction + intermediate values.
+    Run CRB v7 with diagnostic output - returns reconstruction + intermediate values.
     This is a copy of CRB v7 logic with added instrumentation.
     """
     mask_f = mask3.float()

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Phase 6: ik_llama.cpp's OWN importance matrix for Qwen3-8B (legacy binary
-# format — mainline's 2026 GGUF-format imatrix is NOT readable by this fork).
+# format - mainline's 2026 GGUF-format imatrix is NOT readable by this fork).
 # Source model = mainline bf16 GGUF (ik loads it directly, Phase-4 verified).
 # Same calib text as Phases 2/4, -c 2048 -t 24.
 # Skip-if-done: exits early when the imatrix file already exists non-empty.

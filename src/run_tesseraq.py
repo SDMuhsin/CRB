@@ -1,6 +1,6 @@
 """
 TesseraQ: Ultra Low-Bit LLM Post-Training Quantization with Block Reconstruction
-ICLR 2025 — Standalone implementation for apples-to-apples comparison with DOML
+ICLR 2025 - Standalone implementation for apples-to-apples comparison with DOML
 
 Based on: https://github.com/Intelligent-Computing-Lab-Panda/TesseraQ
 Paper: https://arxiv.org/abs/2410.19103
@@ -242,6 +242,10 @@ def apply_auto_clip(block, quantizer, skip_qk=True):
             continue
         if skip_qk and any(k in name for k in ['q_proj', 'k_proj', 'query', 'key']):
             continue
+        if skip_qk and name.endswith('qkv_proj'):
+            # Phi-3 fused q|k|v: llama-equivalent = clip only the v rows.
+            _apply_auto_clip_phi3_qkv(block, name, module, quantizer)
+            continue
         gs = quantizer.group_size
         if module.weight.shape[1] % gs != 0:
             print(f"  Skip auto-clip for {name}: dim {module.weight.shape[1]} "
@@ -257,6 +261,31 @@ def apply_auto_clip(block, quantizer, skip_qk=True):
         w.clamp_(best_min, best_max)
         module.weight.data = w.reshape(org_shape)
         print(f"  Auto-clip: {name}")
+
+
+@torch.no_grad()
+def _apply_auto_clip_phi3_qkv(block, name, module, quantizer):
+    """Phi-3 fused qkv_proj: auto-clip only the v rows (rows after the
+    q and k heads), which is exactly what the llama path does with separate
+    q/k/v_proj (q_proj/k_proj skipped). auto_clip_layer is independent per
+    (row, group), so the row slice is exact."""
+    attn = block.self_attn
+    cfg = attn.config
+    hd = attn.head_dim
+    v_lo = (cfg.num_attention_heads + cfg.num_key_value_heads) * hd
+    gs = quantizer.group_size
+    W = module.weight.data
+    if W.shape[1] % gs != 0:
+        print(f"  Skip auto-clip for {name}: dim {W.shape[1]} "
+              f"not divisible by group_size {gs}")
+        return
+    wv = W[v_lo:].contiguous()
+    best_max, best_min = auto_clip_layer(wv, quantizer)
+    gs_eff = wv.shape[1] if (gs <= 0 or wv.shape[1] <= gs) else gs
+    wr = wv.reshape(wv.shape[0], 1, -1, gs_eff)
+    wr.clamp_(best_min, best_max)
+    W[v_lo:] = wr.reshape(wv.shape)
+    print(f"  Auto-clip: {name} (v rows {v_lo}:{W.shape[0]} only)")
 
 
 # =====================================================================
@@ -313,9 +342,92 @@ def get_awq_subsets(block, model_type):
         ]
         return subsets
 
+    if model_type == 'phi3':
+        # Phi-3 / Phi-4-mini: fused qkv_proj and gate_up_proj, quantized as
+        # single linears. Same four subsets as llama: (norm -> qkv),
+        # (v -> o: GQA width mismatch, skipped exactly as llama's v_proj ->
+        # o_proj), (norm -> gate_up), (up rows of gate_up -> down).
+        inter = block.mlp.down_proj.in_features
+        subsets = [
+            {
+                'layers': {'self_attn.qkv_proj': block.self_attn.qkv_proj},
+                'prev_op': block.input_layernorm,
+                'input_layer': 'self_attn.qkv_proj',
+                'inspect_module': block.self_attn,
+                'has_kwargs': True,
+            },
+            {
+                'layers': {'self_attn.o_proj': block.self_attn.o_proj},
+                'prev_op': block.self_attn.qkv_proj,
+                'input_layer': 'self_attn.o_proj',
+                'inspect_module': block.self_attn.o_proj,
+                'has_kwargs': False,
+            },
+            {
+                'layers': {'mlp.gate_up_proj': block.mlp.gate_up_proj},
+                'prev_op': block.post_attention_layernorm,
+                'input_layer': 'mlp.gate_up_proj',
+                'inspect_module': block.mlp,
+                'has_kwargs': False,
+            },
+            {
+                'layers': {'mlp.down_proj': block.mlp.down_proj},
+                'prev_op': _RowSlice(block.mlp.gate_up_proj, inter, 2 * inter),
+                'input_layer': 'mlp.down_proj',
+                'inspect_module': block.mlp.down_proj,
+                'has_kwargs': False,
+            },
+        ]
+        return subsets
+
+    if model_type == 'gemma3':
+        # Gemma-3 sandwich norm: input_layernorm -> q/k/v and pre_feedforward_layernorm
+        # -> gate/up are the norm-fed subsets (post_attention_layernorm /
+        # post_feedforward_layernorm act on sublayer OUTPUTS and feed nothing). v -> o is
+        # skipped by the GQA width check exactly as llama; up -> down (GeGLU) is exact.
+        # The norm fold is Gemma-specific ((1+w) parameterization), see _awq_apply_scale.
+        subsets = [
+            {
+                'layers': {
+                    'self_attn.q_proj': block.self_attn.q_proj,
+                    'self_attn.k_proj': block.self_attn.k_proj,
+                    'self_attn.v_proj': block.self_attn.v_proj,
+                },
+                'prev_op': block.input_layernorm,
+                'input_layer': 'self_attn.q_proj',
+                'inspect_module': block.self_attn,
+                'has_kwargs': True,
+            },
+            {
+                'layers': {'self_attn.o_proj': block.self_attn.o_proj},
+                'prev_op': block.self_attn.v_proj,
+                'input_layer': 'self_attn.o_proj',
+                'inspect_module': block.self_attn.o_proj,
+                'has_kwargs': False,
+            },
+            {
+                'layers': {
+                    'mlp.gate_proj': block.mlp.gate_proj,
+                    'mlp.up_proj': block.mlp.up_proj,
+                },
+                'prev_op': block.pre_feedforward_layernorm,
+                'input_layer': 'mlp.gate_proj',
+                'inspect_module': block.mlp,
+                'has_kwargs': False,
+            },
+            {
+                'layers': {'mlp.down_proj': block.mlp.down_proj},
+                'prev_op': block.mlp.up_proj,
+                'input_layer': 'mlp.down_proj',
+                'inspect_module': block.mlp.down_proj,
+                'has_kwargs': False,
+            },
+        ]
+        return subsets
+
     if model_type == 'olmo2':
         # METHODOLOGICAL DEVIATION from the llama recipe, documented:
-        # Olmo2 is a norm-AFTER architecture — post_attention_layernorm /
+        # Olmo2 is a norm-AFTER architecture - post_attention_layernorm /
         # post_feedforward_layernorm are applied to sublayer OUTPUTS, so no
         # LayerNorm/RMSNorm feeds q/k/v_proj or gate/up_proj (those linears
         # read the raw residual stream, which AWQ cannot scale without
@@ -380,6 +492,24 @@ def get_awq_subsets(block, model_type):
     raise ValueError(f"AWQ subsets not defined for model_type={model_type}")
 
 
+class _RowSlice:
+    """AWQ prev_op = rows [lo, hi) of a fused Linear (Phi-3 gate_up_proj:
+    the up half feeds down_proj via up * act(gate), so dividing those rows
+    by s and multiplying down_proj's input columns by s is exact - the
+    fused analogue of llama's up_proj -> down_proj fold). `weight`/`bias`
+    expose the whole Linear so awq_search_and_apply's save/restore works."""
+    def __init__(self, lin, lo, hi):
+        self.lin, self.lo, self.hi = lin, lo, hi
+
+    @property
+    def weight(self):
+        return self.lin.weight
+
+    @property
+    def bias(self):
+        return self.lin.bias
+
+
 @torch.no_grad()
 def _awq_capture_input_feats(block, inps, layer_kwargs, dev, n_calib, layer_names):
     """Run the block forward and capture inputs at every Linear named in
@@ -435,6 +565,24 @@ def _awq_apply_scale(scales, prev_op, layers):
     where v_proj.out_features != o_proj.in_features due to KV head sharing).
     """
     scales_1d = scales.detach().view(-1).to(prev_op.weight.device).to(prev_op.weight.dtype)
+    if isinstance(prev_op, _RowSlice):
+        fc2 = layers[0]
+        if prev_op.hi - prev_op.lo != fc2.in_features:
+            return False
+        prev_op.lin.weight.data[prev_op.lo:prev_op.hi].div_(scales_1d.view(-1, 1))
+        if prev_op.lin.bias is not None:
+            prev_op.lin.bias.data[prev_op.lo:prev_op.hi].div_(scales_1d)
+        fc2.weight.data.mul_(scales_1d.view(1, -1).to(fc2.weight.device).to(fc2.weight.dtype))
+        return True
+    if prev_op.__class__.__name__ == 'Gemma3RMSNorm':
+        # Gemma RMSNorm computes norm(x) * (1 + w): dividing the output by s means
+        # (1 + w') = (1 + w) / s  ->  w' = (1 + w) / s - 1 (fp32, then cast back).
+        w32 = prev_op.weight.data.float()
+        prev_op.weight.data.copy_(((1.0 + w32) / scales_1d.float() - 1.0)
+                                  .to(prev_op.weight.dtype))
+        for fc in layers:
+            fc.weight.data.mul_(scales_1d.view(1, -1).to(fc.weight.device).to(fc.weight.dtype))
+        return True
     is_ln = isinstance(prev_op, (nn.LayerNorm,)) or prev_op.__class__.__name__.endswith(('RMSNorm', 'LayerNorm'))
 
     if is_ln:
@@ -610,6 +758,10 @@ def detect_model_type(model):
         return 'olmo2'
     elif 'qwen' in class_name:
         return 'qwen'
+    elif 'phi3' in class_name:
+        return 'phi3'
+    elif 'gemma3' in class_name:
+        return 'gemma3'
     elif 'granite' in class_name:
         # Granite blocks expose the same module layout as llama
         # (input_layernorm -> q/k/v, post_attention_layernorm -> gate/up);
@@ -628,7 +780,7 @@ def get_blocks_and_kwargs(model, dev, trainloader, nsamples, seqlen):
         model.model.decoder.embed_positions = model.model.decoder.embed_positions.to(dev)
         if hasattr(model.model.decoder, 'project_in') and model.model.decoder.project_in:
             model.model.decoder.project_in = model.model.decoder.project_in.to(dev)
-    elif model_type in ('llama', 'qwen', 'olmo2'):
+    elif model_type in ('llama', 'qwen', 'olmo2', 'phi3', 'gemma3'):
         layers = model.model.layers
         model.model.embed_tokens = model.model.embed_tokens.to(dev)
         if hasattr(model.model, 'rotary_emb'):
@@ -674,7 +826,7 @@ def get_blocks_and_kwargs(model, dev, trainloader, nsamples, seqlen):
         model.model.decoder.embed_positions = model.model.decoder.embed_positions.cpu()
         if hasattr(model.model.decoder, 'project_in') and model.model.decoder.project_in:
             model.model.decoder.project_in = model.model.decoder.project_in.cpu()
-    elif model_type in ('llama', 'qwen', 'olmo2'):
+    elif model_type in ('llama', 'qwen', 'olmo2', 'phi3', 'gemma3'):
         model.model.embed_tokens = model.model.embed_tokens.cpu()
         if hasattr(model.model, 'rotary_emb'):
             model.model.rotary_emb = model.model.rotary_emb.cpu()
@@ -723,7 +875,7 @@ def set_module_by_name(block, name, new_module):
 
 
 # =====================================================================
-# FakeQuantLinear — replaces nn.Linear during optimization
+# FakeQuantLinear - replaces nn.Linear during optimization
 # =====================================================================
 
 class FakeQuantLinear(nn.Module):
@@ -733,7 +885,7 @@ class FakeQuantLinear(nn.Module):
     def __init__(self, original_linear, quantizer, scales, zeros, sigmoid,
                  optimize_scale=True):
         super().__init__()
-        # Store original weight as buffer (not parameter — not optimized)
+        # Store original weight as buffer (not parameter - not optimized)
         self.register_buffer('weight', original_linear.weight.data.clone())
         if original_linear.bias is not None:
             self.register_buffer('bias', original_linear.bias.data.clone())
@@ -859,7 +1011,7 @@ class TesseraQOptimizer:
 
         # 1c. Optional wref snapshot for cell-level error analysis: the block's
         # Linear weights AFTER AWQ scale folding but BEFORE auto-clip. This is
-        # the correct per-cell reference in the folded coordinate system —
+        # the correct per-cell reference in the folded coordinate system -
         # (final wq − wref) is TesseraQ's total cell-level quantization error
         # (clipping included). Saved fp32 (block is .float() here).
         if getattr(self, 'wref_dir', None):
@@ -1101,6 +1253,15 @@ def get_model(model_name):
             attn_implementation="eager",
         )
         model.seqlen = min(model.config.max_position_embeddings, 2048)
+    elif "phi-4" in model_name.lower() or "phi-3" in model_name.lower():
+        # Phi3ForCausalLM (microsoft/Phi-4-mini-instruct): native HF class,
+        # fused qkv_proj / gate_up_proj, partial RoPE, tied embeddings.
+        from transformers import AutoModelForCausalLM
+        model = AutoModelForCausalLM.from_pretrained(
+            model_name, torch_dtype="auto", cache_dir=downloads_dir,
+            use_safetensors=True, attn_implementation="eager",
+        )
+        model.seqlen = min(model.config.max_position_embeddings, 2048)
     elif "granite" in model_name.lower():
         # GraniteForCausalLM (ibm-granite/granite-3.3-2b-base): llama-style
         # pre-norm blocks plus scalar multipliers applied inside forward.
@@ -1110,6 +1271,12 @@ def get_model(model_name):
             use_safetensors=True, attn_implementation="eager",
         )
         model.seqlen = min(model.config.max_position_embeddings, 2048)
+    elif "gemma" in model_name.lower():
+        # Gemma-3 text decoder (Gemma3ForCausalLM extracted from gemma-3-4b-pt) +
+        # sliding/global layer-type replay fix (src/gemma3_compat.py).
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from gemma3_compat import load_gemma3_text
+        model = load_gemma3_text(model_name, downloads_dir)
     else:
         raise ValueError(f"Unsupported model: {model_name}")
 
@@ -1192,6 +1359,49 @@ def tesseraq_quantize(model, trainloader, args):
     return model
 
 
+def _load_quantized(model, args):
+    """Restore a --save_quantized checkpoint in place (wq + AWQ-folded norms).
+
+    Refuses on any mismatch: model id, bit/group, sublayer count, missing
+    norms. Returns the original quantization_time_s from the manifest.
+    """
+    import glob
+    from safetensors import safe_open
+    d = os.path.abspath(args.load_quantized)
+    with open(os.path.join(d, "manifest.json")) as f:
+        man = json.load(f)
+    if man["model"] != args.model or man["bit"] != args.bit or \
+            man["group_size"] != args.group_size:
+        raise SystemExit(f"TQ restore REFUSED: manifest {man['model']} "
+                         f"W{man['bit']}g{man['group_size']} != args")
+    norms_path = os.path.join(d, "norms.safetensors")
+    if not os.path.exists(norms_path):
+        raise SystemExit(f"TQ restore REFUSED: {norms_path} missing (AWQ "
+                         f"scales live in the RMSNorm weights)")
+    sd = model.state_dict()
+    n_wq = 0
+    for p in sorted(glob.glob(os.path.join(d, "*.wq.safetensors"))):
+        key = os.path.basename(p)[:-len(".wq.safetensors")] + ".weight"
+        with safe_open(p, framework="pt", device="cpu") as f:
+            wq = f.get_tensor("wq")
+        assert tuple(wq.shape) == tuple(sd[key].shape), key
+        sd[key].copy_(wq.to(sd[key].dtype))
+        n_wq += 1
+    n_norm = 0
+    with safe_open(norms_path, framework="pt", device="cpu") as f:
+        for key in f.keys():
+            t = f.get_tensor(key)
+            assert tuple(t.shape) == tuple(sd[key].shape), key
+            sd[key].copy_(t.to(sd[key].dtype))
+            n_norm += 1
+    if n_wq != man["n_sublayers"]:
+        raise SystemExit(f"TQ restore REFUSED: {n_wq} wq files != manifest "
+                         f"n_sublayers {man['n_sublayers']}")
+    print(f"TQRESTORE: loaded {n_wq} wq + {n_norm} norm tensors from {d}",
+          flush=True)
+    return float(man.get("quantization_time_s", 0.0))
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="TesseraQ (ICLR 2025) W2 quantization benchmark"
@@ -1221,6 +1431,10 @@ def main():
                         help='Directory to dump per-sublayer quantized weights '
                              '(<layer>.wq.safetensors + manifest.json, doml_dumps '
                              'layout) right after quantization, before eval.')
+    parser.add_argument('--load_quantized', type=str, default=None,
+                        help='Skip quantization: restore a --save_quantized '
+                             'checkpoint dir (every <layer>.wq.safetensors '
+                             'AND norms.safetensors) and go straight to eval.')
     parser.add_argument('--grad_clip', type=float, default=1.0,
                         help='Max grad norm for NativeScalerWithGradNormCount-equivalent clipping.')
     from csv_utils import append_result as csv_append
@@ -1235,14 +1449,17 @@ def main():
     print(f"Loading model: {args.model}")
     model = get_model(args.model)
 
-    print(f"Loading calibration data: {args.nsamples} samples")
-    trainloader, testenc = get_calibration_data(
-        args.model, args.nsamples, args.seed, model.seqlen, dataset=args.dataset
-    )
+    if args.load_quantized:
+        quant_time = _load_quantized(model, args)
+    else:
+        print(f"Loading calibration data: {args.nsamples} samples")
+        trainloader, testenc = get_calibration_data(
+            args.model, args.nsamples, args.seed, model.seqlen, dataset=args.dataset
+        )
 
-    tick = time.time()
-    model = tesseraq_quantize(model, trainloader, args)
-    quant_time = time.time() - tick
+        tick = time.time()
+        model = tesseraq_quantize(model, trainloader, args)
+        quant_time = time.time() - tick
 
     # Save quantized per-sublayer weights immediately after quantization (before
     # eval) so a multi-hour training run can never be lost to an eval crash.
@@ -1265,7 +1482,7 @@ def main():
                         linear_weight_keys.add(f"{name}.bias")
                     n_saved += 1
             # AWQ init mutates non-Linear params (RMSNorm weights via scale
-            # folding). A restore that skipped them would be silently wrong —
+            # folding). A restore that skipped them would be silently wrong -
             # capture every remaining block parameter.
             for pname, p in block.named_parameters():
                 if pname not in linear_weight_keys:
@@ -1322,6 +1539,7 @@ def main():
         eval_arc=eval_flags["eval_arc"],
         ppl_eval_seqlen=eval_flags["ppl_eval_seqlen"],
         save_title_prefix=f"tesseraq_W{args.bit}g{args.group_size}_{model_short}_seed{args.seed}",
+        eval_tasks=eval_flags["eval_tasks"],
     )
 
 

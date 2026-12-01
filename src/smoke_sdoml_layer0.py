@@ -3,10 +3,10 @@
 Captures the real GPTQ Hessian for one sublayer of layer 0 from Qwen3-0.6B
 on 128 wikitext2 samples (seqlen=2048), then runs four configurations:
 
-    (a) SDOML full           — n_iter=20 alternation
-    (b) Magnitude->LMQ       — prune by |x|*sqrt(w), then K=4 Lloyd-Max
-    (c) DOML K=4 only        — no pruning, K=4 Lloyd-Max
-    (d) RTN-2bit             — round-to-nearest 2-bit per row
+    (a) SDOML full           - n_iter=20 alternation
+    (b) Magnitude->LMQ       - prune by |x|*sqrt(w), then K=4 Lloyd-Max
+    (c) DOML K=4 only        - no pruning, K=4 Lloyd-Max
+    (d) RTN-2bit             - round-to-nearest 2-bit per row
 
 Reports:
     Phi_w = sum_i w_i * (W[r,i] - W_q[r,i])^2     [Hessian-weighted]
@@ -416,7 +416,7 @@ def main():
 
     # --- 8. Print summary table -----------------------------------
     print("\n" + "=" * 96)
-    print("SUMMARY TABLE — Qwen3-0.6B layer-0 q_proj (R=2048 N=1024)")
+    print("SUMMARY TABLE - Qwen3-0.6B layer-0 q_proj (R=2048 N=1024)")
     print("=" * 96)
     print(f"{'s':>4}  {'method':<26}  {'Phi_w':>14}  "
           f"{'bpw':>8}  {'wall_s':>7}  {'n_keep':>6}")
@@ -456,9 +456,9 @@ def main():
 
     print("\n" + "=" * 96)
     if pc1:
-        print("OVERALL: S4 GREEN — proceed to S5 grid sweep")
+        print("OVERALL: S4 GREEN - proceed to S5 grid sweep")
     else:
-        print("OVERALL: S4 RED — STOP per C6, escalate to Composition Candidate II")
+        print("OVERALL: S4 RED - STOP per C6, escalate to Composition Candidate II")
     print("=" * 96)
 
     return 0

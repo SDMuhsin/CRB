@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""S6 comparison harness — SDOML smoke pivot + go/no-go diagnosis.
+"""S6 comparison harness - SDOML smoke pivot + go/no-go diagnosis.
 
 Reads:
-  - /workspace/BiLLM2/results/sdoml_smoke.csv  (4 fresh S6 runs)
-  - /workspace/BiLLM2/results/qwen3_06b_ptq_benchmark.csv  (DOML reference rows)
+  - /path/to/CRB/results/sdoml_smoke.csv  (4 fresh S6 runs)
+  - /path/to/CRB/results/qwen3_06b_ptq_benchmark.csv  (DOML reference rows)
 
 Builds a method × (dataset, metric) pivot and prints:
   - The pivot table.
@@ -27,7 +27,7 @@ from pathlib import Path
 
 import pandas as pd
 
-REPO = Path("/workspace/BiLLM2")
+REPO = Path("/path/to/CRB")
 SMOKE_CSV = REPO / "results" / "sdoml_smoke.csv"
 DOML_REF_CSV = REPO / "results" / "qwen3_06b_ptq_benchmark.csv"
 
@@ -41,14 +41,14 @@ ALL_S6_METHODS = {HEADLINE, "sdoml-s20", ALT_1PASS, JOINT_VS}
 
 def _load_smoke():
     if not SMOKE_CSV.exists():
-        sys.exit(f"FATAL: {SMOKE_CSV} does not exist — run the SDOML smoke first.")
+        sys.exit(f"FATAL: {SMOKE_CSV} does not exist - run the SDOML smoke first.")
     df = pd.read_csv(SMOKE_CSV)
     return df
 
 
 def _load_doml_ref():
     if not DOML_REF_CSV.exists():
-        sys.exit(f"FATAL: {DOML_REF_CSV} does not exist — DOML reference missing.")
+        sys.exit(f"FATAL: {DOML_REF_CSV} does not exist - DOML reference missing.")
     df = pd.read_csv(DOML_REF_CSV)
     # Standard dedupe: keep latest per (model, method, dataset, metric, seed).
     df = df.drop_duplicates(
@@ -215,9 +215,9 @@ def main():
     print(f"S6 verdict: {pass_count} PASS, {fail_count} FAIL, "
           f"{miss_count} MISSING (5 total)")
     if fail_count == 0 and miss_count == 0:
-        print("STATUS: GREEN — all criteria pass; recommend S7 sweep.")
+        print("STATUS: GREEN - all criteria pass; recommend S7 sweep.")
     else:
-        print("STATUS: RED — at least one criterion failed/missing; "
+        print("STATUS: RED - at least one criterion failed/missing; "
               "review diagnosis before escalating.")
     print("=" * 78)
 

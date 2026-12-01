@@ -15,7 +15,7 @@ python3 -u run.py bigscience/bloom-1b7 wikitext2 braq --blocksize 128 --salient_
 echo "=== BRAQ: Finished at $(date) ==="
 
 echo "=== GPTQ 2-bit: Starting at $(date) ==="
-cd /workspace/BiLLM2
+cd /path/to/CRB
 python3 -u ./gptq/bloom.py bigscience/bloom-1b7 wikitext2 --wbits 2 --groupsize 128 --device cuda:0 --eval_mmlu --eval_hellaswag --eval_arc 2>&1 | tee results/bloom_gptq_2bit.log
 echo "=== GPTQ 2-bit: Finished at $(date) ==="
 

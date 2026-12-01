@@ -1,7 +1,7 @@
-# DOML GEMV v2 (P2c) — fused row-slab resident + sync redesign
+# DOML GEMV v2 (P2c) - fused row-slab resident + sync redesign
 
 `y = W·x` with `W` in the v2 FUSED-SLAB resident: per (4-row tile, 256-column
-group) every byte the kernel consumes is contiguous in consumption order —
+group) every byte the kernel consumes is contiguous in consumption order -
 
 ```
 block := [hdr: u8 b1len[4] | cb: 4 x rec | b0: 4 x 32 B | m: 4 x mlen_g | b1: var]
@@ -12,7 +12,7 @@ rec    = 14 B (i8 slab: 12 u8 levels q+128 in container 12-slot order + bf16 sca
 so each thread's tile range is ONE contiguous forward stream (per-tile u32
 offsets give random access for stealing / first-touch). This deletes P2b's
 per-row b1 popcount-offset table, the 4-disjoint-plane prefetch restarts, and
-the entire on-the-fly i8 table prep (the i8 record IS the vpermb table — one
+the entire on-the-fly i8 table prep (the i8 record IS the vpermb table - one
 unaligned 16 B broadcast load; slots 12..15 land in the next record and are
 never indexed because idx = b0|b1<<1|m<<2|s<<3 = part*4+code ∈ [0,12)).
 
@@ -20,10 +20,10 @@ Everything is losslessly derived from the frozen DPKA artifact (G-DERIVE);
 `kernels/cpu/gemv/` (P2b), `fmt/`, `ref/` are untouched.
 
 Value paths: **fp** (container-exact bf16 levels, fp32 FMA, gate ≤2e-5) and
-**i8** (levels quantized at PACK time to u8+bf16 scale — deterministic:
+**i8** (levels quantized at PACK time to u8+bf16 scale - deterministic:
 scale = bf16-RNE(max|level|/127), q = clamp(rint(level/scale)); activations
 int8 per 256-group; `vpdpbusd`; ~0.7% RMS class, reported with breakdown).
-`--mfull` ablation stores the full m plane (32 B/row/group) — OVER the 2.70
+`--mfull` ablation stores the full m plane (32 B/row/group) - OVER the 2.70
 bpw budget (2.86), measured as ablation only.
 
 Threading: pinned pool (thread t → CPU t; node0 = even, node1 = odd; env
@@ -36,7 +36,7 @@ bounded spin (`DOML2_SPIN0` plain loads + `DOML2_SPIN` pauses, defaults
 plain release stores unless a sleeper registered (sleep bit → xchg +
 `FUTEX_WAKE`). ONE barrier per GEMV call (bench_ik pays one omp barrier).
 The spin budget must exceed barrier RTT + wake latency so the pool
-re-converges to pure spin after any sleep — see comments in `doml_gemv2.c`
+re-converges to pure spin after any sleep - see comments in `doml_gemv2.c`
 for the two measured failure modes (syscall storm / sleep cascade).
 Work distribution: static contiguous tile slices (flagship) or chunked
 work-stealing (`--steal [--chunk N]`, atomic per-thread cursors,
@@ -51,7 +51,7 @@ offsets); fp-slab ≈ 2.60. Exact per-component table: `gemv2_test --bpw`.
 ## Build
 
 ```
-cd /workspace/BiLLM2
+cd /path/to/CRB
 make -C kernels/cpu     # builds P1 + P2b + gemv2/{gemv2_test,gemv2_bench}
 ```
 
@@ -89,18 +89,18 @@ reference, ONE barrier per timed call.
                                                    # {6,12,24,48}t
 ```
 
-### Citable-run protocol (shared box — numbers only from logs)
+### Citable-run protocol (shared box - numbers only from logs)
 
 Paired same-window rounds, alternating order, hog before first-touch,
 evidence (uptime + 10-s busy% + pgrep) per round:
 
 ```
-./kernels/cpu/gemv2/run_checkpoint.sh      # brief's mid-build checkpoint
+./kernels/cpu/gemv2/run_checkpoint.sh      # mid-build checkpoint
                                            # (2048x1024, {1,24}t vs bench_ik iq2_kl)
 ./kernels/cpu/gemv2/run_paired_sweeps.sh   # full 5-shape paired sweep + curve
 ```
 
-Logs land in `llmdocs/cpu_kernel_rnd/verify/p2c/`.
+Logs land in `logs/cpu_kernel_rnd/verify/p2c/`.
 
 P2d (see P2C_REPORT.md addendum): v2 microbench numbers are sensitive to
 AGED physical-page state (ratchets when the box goes un-hogged; up to +93%

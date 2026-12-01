@@ -1,4 +1,4 @@
-"""[Vendored 2026-07-25 from PRISM repo benchmarks/slim_port.py — keep in sync]
+"""[Vendored 2026-07-25 from PRISM repo benchmarks/slim_port.py - keep in sync]
 
 Faithful port of SLiM (Mozaffari et al., ICML 2025) core math, for use as a PRISM baseline.
 
@@ -79,7 +79,7 @@ def slim_quant_find_cap(mat, num_bits, num_bins=None, nonzero_only=False):
     cap is estimated only over surviving (non-zero) weights, so the pruned zeros do not enter
     the |W| histogram. Effect is expected to be small because the histogram is density-
     normalized (a uniform rescale leaves the arg-min cap unchanged) and the zero spike
-    contributes ~0 quantization error — the only real change is the histogram's lower range/
+    contributes ~0 quantization error - the only real change is the histogram's lower range/
     bin edges shifting from 0 up to min|survivor|."""
     _dev = mat.device
     if nonzero_only:
@@ -121,11 +121,11 @@ def slim_quant_find_cap(mat, num_bits, num_bins=None, nonzero_only=False):
 def slim_quantize_weight(mat, num_bits, nonzero_only=False):
     """Per-matrix SLiM-Quant: symmetric round-to-nearest with the MSE-optimal cap.
 
-    Returns the *dequantized* weight (fake-quant) in **float32** — matching upstream's
+    Returns the *dequantized* weight (fake-quant) in **float32** - matching upstream's
     Quantizer.dequantize_absmax, which returns float (quantized_int / scaling_factor) and does
     NOT cast back to the weight dtype. Callers cast to the model dtype only at storage points
     (as upstream does), so the error-matrix / SVD that drives the low-rank adapter is computed
-    in float32 exactly as upstream — casting to bf16 early would perturb the SVD input and
+    in float32 exactly as upstream - casting to bf16 early would perturb the SVD input and
     amplify through the chained re-quantization. Equivalent to dequantize_absmax(quantize_weight(
     mat)) with slim_quant=True, no block, no important columns. Pruned zeros map to 0.
 

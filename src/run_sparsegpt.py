@@ -24,7 +24,7 @@ quantization algorithm:
 Algorithm is ported from /tmp/sparsegpt/sparsegpt.py (the SparseGPT class and
 its fasterprune method) and /tmp/sparsegpt/quant.py (the Quantizer class).
 The driver mirrors /tmp/sparsegpt/llama.py:llama_sequential structurally, but
-is written against the BiLLM2 harness so it shares dataset loading, offline
+is written against the CRB harness so it shares dataset loading, offline
 caching, the multi-task eval pipeline (Phase 15), and CSV output with the
 rest of the project's runners.
 
@@ -80,7 +80,7 @@ class Quantizer(nn.Module):
     """Affine uniform quantizer with per-channel scale/zero, asymmetric mode.
 
     Upstream LLaMA driver (llama.py:103-106) configures with
-    `bits, perchannel=True, sym=False, mse=False` — that is the configuration
+    `bits, perchannel=True, sym=False, mse=False` - that is the configuration
     we mirror by default (see `Quantizer.configure(...)` defaults).
     """
 
@@ -201,7 +201,7 @@ class SparseGPT:
 
     Direct port of /tmp/sparsegpt/sparsegpt.py:SparseGPT. Hessian accumulation
     and the column-block OBS sweep are byte-equivalent to upstream; only the
-    surrounding harness (model dispatch, dataset loaders, CSV) is BiLLM2-side.
+    surrounding harness (model dispatch, dataset loaders, CSV) is CRB-side.
     """
 
     def __init__(self, layer, device):
@@ -240,7 +240,7 @@ class SparseGPT:
         count of positions explicitly pruned by the keep-mask (the storage-
         level sparsity). The post-quantize weight tensor may contain
         additional zeros if `self.quantizer` is set and the affine grid
-        contains a zero codebook entry — that is a quantizer-level effect,
+        contains a zero codebook entry - that is a quantizer-level effect,
         not a mask-level one.
         """
         W = self.layer.weight.data.clone()
@@ -690,7 +690,7 @@ def compute_bpw(args, model):
       * 1-bit-per-weight bitmap to encode the keep-mask
       * (1 - s) * nbits index storage per kept weight
       * Per-row quantizer params: 2 fp16 = 32 bits per row (scale + zero)
-        — only when nbits < 16.
+        - only when nbits < 16.
 
     For the structured 2:4 case (prunen=2, prunem=4) the bitmap can be
     replaced by a fixed 2-bit-per-4-weight pattern (the upstream paper

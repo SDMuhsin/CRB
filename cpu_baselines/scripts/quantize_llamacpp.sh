@@ -10,7 +10,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LLAMA_DIR="$ROOT/temp/llama.cpp"
 GGUF_DIR="$ROOT/downloads/cpu_baselines/llama.cpp"
 IMATRIX="$GGUF_DIR/qwen3-0.6b-wt2train.imatrix"
-LOG_DIR="$ROOT/llmdocs/cpu_kernel/verify/cpu_baseline_logs"
+LOG_DIR="$ROOT/logs/cpu_kernel/verify/cpu_baseline_logs"
 SRC="$GGUF_DIR/qwen3-0.6b-bf16.gguf"
 QBIN="$LLAMA_DIR/build/bin/llama-quantize"
 

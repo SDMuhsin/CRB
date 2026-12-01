@@ -6,7 +6,7 @@
  *   W[i,j]    = cb[i][j/g][part][code]            // fp8 -> bf16 -> fp32 (<<16)
  *
  * Bit addressing is LSB-first: bit(bytes, j) = (bytes[j>>3] >> (j&7)) & 1.
- * This file is CORRECTNESS code — clarity over speed, no intrinsics.
+ * This file is CORRECTNESS code - clarity over speed, no intrinsics.
  */
 #include "ref_decode.h"
 

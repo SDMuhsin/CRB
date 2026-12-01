@@ -281,7 +281,7 @@ def collect_scales_from_calib(model, calib_input_ids, alpha=0.5, device="cuda:0"
 def attach_selection_scales(model, scales, attr="_crb_actmag_s"):
     """Stash each covered linear's per-in-feature scale vector on the module
     as a PLAIN attribute (not a Parameter, not a buffer: it is invisible to
-    state_dict/save/bpw accounting and is not moved by ``.to()`` — readers
+    state_dict/save/bpw accounting and is not moved by ``.to()`` - readers
     must ``.to()`` it themselves). Scope = the AWQ v1 norm groups
     (input_layernorm -> q/k/v, post_attention_layernorm -> gate/up); o_proj
     and down_proj get NO stash, so the selection code falls back to the plain
@@ -311,7 +311,7 @@ def attach_selection_scales(model, scales, attr="_crb_actmag_s"):
 
 # ---------------------------------------------------------------------------
 # Scale persistence (needed because the AWQ transform folds the inverse scale
-# into the RMSNorm weights, which the DPK dump — quantized LINEARS only — does
+# into the RMSNorm weights, which the DPK dump - quantized LINEARS only - does
 # NOT store; restore/btune/atune load a pristine FP model and must re-apply the
 # ``g <- g/s`` fold from the saved ``s``).
 # ---------------------------------------------------------------------------
@@ -354,7 +354,7 @@ def load_scales(path):
 # AWQ v2 (2026-07-24, opt-in via CRB_AWQ_V2=1 on top of CRB_AWQ_ALPHA):
 # extend the activation scaling to the two per-layer linears v1 skips,
 # o_proj and down_proj.  Unlike v1 the inverse fold does NOT go into an
-# RMSNorm weight — it goes into the *rows* (out_features) of another
+# RMSNorm weight - it goes into the *rows* (out_features) of another
 # QUANTIZED linear in the same block, BEFORE quantization:
 #
 #   down_proj:  a_j = mean|input col j|  (the SwiGLU output silu(g) ⊙ u).
@@ -375,13 +375,13 @@ def load_scales(path):
 #               normalized; o_proj col (h, d) uses s_pooled[h//n_rep, d];
 #               v_proj row (kv, d) <- / s_pooled[kv, d].  The attention mix
 #               out_h = A_h @ v_(h//n_rep) is linear in v, so scaling v rows
-#               by 1/s scales o_proj input cols by 1/s exactly — output-
+#               by 1/s scales o_proj input cols by 1/s exactly - output-
 #               preserving for ANY attention weights.
 #
 # Both folds live entirely in quantized linears (o/down scaled, v/up
 # inverse-scaled) inside one transformer block, so the DPK dump captures
 # everything: restore/btune/atune need NO v2 fold (block_fp remains a valid
-# pristine target — block outputs are preserved).  v2 scales are saved to a
+# pristine target - block outputs are preserved).  v2 scales are saved to a
 # separate awq_v2_scales.safetensors for ANALYSIS ONLY; the restore-time
 # norm fold (awq_scales.safetensors) stays v1-only.
 # ---------------------------------------------------------------------------
@@ -410,7 +410,7 @@ def _v2_o_proj_scales(a, alpha, n_heads, n_kv, head_dim):
     """GQA-tied o_proj scale from mean-|input| ``a`` (length n_heads*head_dim).
 
     Pool ``a`` by MEAN over the n_rep query-head replicas of each v-head
-    (reshape (n_kv, n_rep, head_dim) — valid because HF repeat_kv orders
+    (reshape (n_kv, n_rep, head_dim) - valid because HF repeat_kv orders
     query head h = kv*n_rep + r), keep per-column within head_dim, then
     s_pooled = pooled**alpha geo-mean-normalized over the (n_kv*head_dim)
     group.  Returns ``(s_full, s_pooled_flat)`` where s_full[(h, d)] =
@@ -552,7 +552,7 @@ def apply_awq_v2_(model, scales):
 def apply_awq_v2_from_calib(model, calib_input_ids, alpha=0.5,
                             device="cuda:0"):
     """Collect the v2 scales from a calibration forward pass (run on the
-    CURRENT — i.e. already-v1-transformed, if v1 is active — model, so the
+    CURRENT - i.e. already-v1-transformed, if v1 is active - model, so the
     stats match what will be quantized) then fold them in place.
 
     Returns ``(scales, meta)`` where meta carries the GQA mapping actually
@@ -592,7 +592,7 @@ def save_v2_scales(scales, path):
 
 
 def load_v2_scales(path):
-    """Inverse of :func:`save_v2_scales` (analysis only — never folded)."""
+    """Inverse of :func:`save_v2_scales` (analysis only - never folded)."""
     tensors = {}
     with safe_open(path, framework="pt", device="cpu") as f:
         for k in f.keys():
@@ -635,7 +635,7 @@ def _get_calib_dataloader(model_name, model, nsamples, seed=0):
 
 
 def _param_signature(model):
-    """(#parameter tensors, total numel, #state_dict tensors) — must be
+    """(#parameter tensors, total numel, #state_dict tensors) - must be
     invariant under the AWQ transform (bpw-neutral: no new stored tensors)."""
     n_param_tensors = sum(1 for _ in model.parameters())
     total_numel = sum(p.numel() for p in model.parameters())

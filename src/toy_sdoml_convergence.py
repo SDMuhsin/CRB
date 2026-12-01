@@ -3,10 +3,10 @@
 Verifies the four pass criteria from the S2 contract on a synthetic
 [R=64, N=1024] Gaussian row-block with uniform col_weights:
 
-    (a) SDOML full        — n_iter=20 alternation
-    (b) SDOML-1pass       — n_iter=1 (single Step A + Step B)
-    (c) Magnitude-prune-then-LMQ — forbidden baseline (prune-first)
-    (d) Quantize-then-prune-by-mu — forbidden baseline (quantize-first)
+    (a) SDOML full        - n_iter=20 alternation
+    (b) SDOML-1pass       - n_iter=1 (single Step A + Step B)
+    (c) Magnitude-prune-then-LMQ - forbidden baseline (prune-first)
+    (d) Quantize-then-prune-by-mu - forbidden baseline (quantize-first)
 
 Pass criteria:
     Phi(SDOML full)  <=  Phi(SDOML 1pass)
@@ -51,7 +51,7 @@ def sdoml_full(W, col_weights, sparsity, K=4, n_iter=20):
 
 
 def sdoml_1pass(W, col_weights, sparsity, K=4):
-    """SDOML with n_iter=1 — single Step A + Step B after init."""
+    """SDOML with n_iter=1 - single Step A + Step B after init."""
     return sdoml_quantize(W, col_weights, sparsity=sparsity, K=K,
                           n_iter=1, init="quantile", return_aux=True)
 
@@ -121,7 +121,7 @@ def main():
     n_iter = 20
     device = "cpu"
 
-    print(f"\nSDOML toy convergence — R={R}, N={N}, K={K}, "
+    print(f"\nSDOML toy convergence - R={R}, N={N}, K={K}, "
           f"n_iter={n_iter}, seed=42")
     print("=" * 88)
 

@@ -6,7 +6,7 @@ Provenance (how each output file is produced):
     from the repo's pre-warmed cache (HF_HOME=<ROOT>/downloads; Arrow cache at
     downloads/datasets/wikitext/wikitext-2-raw-v1/0.0.0/b08601e04326c79dfdd32d625a
     ee71d232d685c3/). No network needed.
-  * wt2_test.raw  = "\n\n".join(test_split['text'])  — the FULL test split, joined
+  * wt2_test.raw  = "\n\n".join(test_split['text'])  - the FULL test split, joined
     exactly like the repo's datautils.get_wikitext2 testenc (and like llama.cpp's
     canonical wiki.test.raw usage). Used with `llama-perplexity -f ... -c 2048`.
   * wt2_train_calib.txt = "\n\n".join(first K rows of the TRAIN split), where K is

@@ -2,9 +2,9 @@
 
 OUTPUT-AWARE quality recovery at (better-than) ZERO bit cost: tune ONLY the
 codebook level VALUES of an existing SDOML BASE dump (sdoml_dump.py), then
-store the tuned levels as fp8-e4m3.  Everything else — the per-weight nearest-
+store the tuned levels as fp8-e4m3.  Everything else - the per-weight nearest-
 centroid code assignments, the keep-mask bitmap, the group structure and all
-structural metadata — stays FROZEN, so the honest bpw's code stream
+structural metadata - stays FROZEN, so the honest bpw's code stream
 (n_kept * log2 K) and mask bitmap (R*C bits) are byte-identical by construction.
 Storing the codebook in fp8-e4m3 instead of bf16 additionally halves the
 codebook term (K*16 -> K*8 bits per row-block), i.e. 2.50 -> 2.25 honest bpw;
@@ -14,8 +14,8 @@ Algorithm (progressive block-wise reconstruction, identical to K31):
   * Load Qwen/Qwen3-0.6B (eager attn, safetensors) + the standard run.py
     calibration set (get_loaders wikitext2, nsamples=128, seed=0, seqlen=2048).
   * Two activation streams through the 28 decoder blocks:
-      x_fp — activations of the pristine FP (bf16) model;
-      x_q  — activations through the finished tuned-quantized blocks so far.
+      x_fp - activations of the pristine FP (bf16) model;
+      x_q  - activations through the finished tuned-quantized blocks so far.
   * For block i: target = block_fp(x_fp_i); tune the 7 sublayers' levels to
     minimize MSE(block_q(x_q_i), target); freeze at the fp8-projected levels;
     propagate x_q_{i+1} = block_q(x_q_i).
@@ -117,7 +117,7 @@ def resolve_model(src_dir, cli_model):
     man_model = manifest_model(src_dir)
     if cli_model and man_model and cli_model != man_model:
         raise SystemExit(f"--model {cli_model} != src manifest model "
-                         f"{man_model} — refusing to mix models")
+                         f"{man_model} - refusing to mix models")
     return cli_model or man_model or DEFAULT_MODEL
 
 
@@ -241,7 +241,7 @@ class TunedQuantLinear(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# Model + calibration (identical to run.py's standard path — verbatim K31)
+# Model + calibration (identical to run.py's standard path - verbatim K31)
 # ---------------------------------------------------------------------------
 def load_model_and_calib(device):
     os.chdir(REPO)
@@ -250,7 +250,9 @@ def load_model_and_calib(device):
     model = run_mod.get_model(MODEL_NAME)
     model.eval()
     assert model.seqlen == 2048, model.seqlen
-    dataloader, _ = get_loaders("wikitext2", nsamples=128, seed=0,
+    calib_ds = os.environ.get("CRB_SDOML_CALIB", "wikitext2")
+    calib_seed = int(os.environ.get("CRB_SDOML_SEED", "0"))
+    dataloader, _ = get_loaders(calib_ds, nsamples=128, seed=calib_seed,
                                 model=MODEL_NAME, seqlen=model.seqlen)
     assert len(dataloader) == 128
     return model, dataloader
@@ -325,12 +327,12 @@ def _batched_kwargs(kw, bsz):
 
 def _block_forward(block, x, kw):
     out = block(x, **_batched_kwargs(kw, x.shape[0]))
-    # transformers 5.x returns a bare Tensor, NOT a tuple — never index [0].
+    # transformers 5.x returns a bare Tensor, NOT a tuple - never index [0].
     return out[0] if isinstance(out, tuple) else out
 
 
 STREAM_CHUNK = 8  # sequences per no-grad stream forward; --stream-chunk
-                  # (4B eager-attn fp32 softmax is 512 MB/seq — chunk 8 = 4 GiB
+                  # (4B eager-attn fp32 softmax is 512 MB/seq - chunk 8 = 4 GiB
                   # spikes that OOM a co-tenanted A40; 2026-07-20)
 
 
@@ -578,9 +580,9 @@ def verify_tuned_dir(src_dir, out_dir):
         n_layers += 1
     summary = {"n_layers": n_layers, "cb_slots_changed": slots_changed,
                "cb_slots_total": slots_total}
-    print(f"SDBTUNE container-gates: {n_layers} sublayers — "
+    print(f"SDBTUNE container-gates: {n_layers} sublayers - "
           f"(a) mask bytes identical, (b) reassemble bitwise, (c) structure "
-          f"identical — ALL PASS; cb slots changed "
+          f"identical - ALL PASS; cb slots changed "
           f"{slots_changed}/{slots_total} "
           f"({100.0 * slots_changed / max(slots_total, 1):.2f}%)", flush=True)
     return summary
@@ -794,7 +796,7 @@ def main():
         for name in SUBLAYER_NAMES:
             all_final_cb[f"model.layers.{bi}.{name}"] = final_cb[name]
             sub = subs[name]
-            # park GPU tensors on CPU (write path only needs cpu tensors) —
+            # park GPU tensors on CPU (write path only needs cpu tensors) -
             # retained-tensor creep OOMed the 4B/1.7B btunes (2026-07-20)
             sub.idx = sub.idx.cpu()
             sub.lev0 = sub.lev0.cpu()
@@ -844,7 +846,8 @@ def main():
         "optimizer": "Adam + cosine, delta-parameterized "
                      "(master = lev0 + max(|lev0|, floor)*delta), fp8-e4m3 "
                      "STE forward",
-        "calib": "wikitext2 nsamples=128 seed=0 seqlen=2048 (run.py path)",
+        "calib": f"{os.environ.get('CRB_SDOML_CALIB', 'wikitext2')} nsamples=128 "
+                 f"seed={os.environ.get('CRB_SDOML_SEED', '0')} seqlen=2048 (run.py path)",
         "cb_dtype_out": "float8_e4m3fn",
         "container_gates": cmp_summary,
         "final_stream_mse": final_mse,

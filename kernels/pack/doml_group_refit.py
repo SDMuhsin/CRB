@@ -1,4 +1,4 @@
-"""K2.5 deliverable — DOML group-refit quantizer harness (PPL-vs-g study).
+"""K2.5 deliverable - DOML group-refit quantizer harness (PPL-vs-g study).
 
 Re-runs the real DOML quantization (Qwen/Qwen3-0.6B wikitext2, same args as the
 K2 dump run) with codebook group size g = k*128 as the ONLY change:
@@ -15,7 +15,7 @@ K2 dump run) with codebook group size g = k*128 as the ONLY change:
     FROZEN group codebook per element's partition, column sweep (W1 is never
     mutated inside a block, faithful to the legacy path), inter-block
     feedback `W[:, col_ed:] -= Err1 @ Hinv[col_st:col_ed, col_ed:]` unchanged
-    — including feedback INTO later blocks of the same group before they are
+    - including feedback INTO later blocks of the same group before they are
     snapped.
 
   KNOWN, DOCUMENTED DEVIATION vs the original at g > 128: later blocks' masks
@@ -29,14 +29,14 @@ Implementation notes (bitwise-fidelity critical):
     with a reimplementation of the doml/partition=3 branch; every other
     method/partition delegates to the original.
   * Block 0 of every group uses the `lloyd_max_quantize` reconstruction
-    directly (its final step IS the nearest-level snap) — at g=128 every
+    directly (its final step IS the nearest-level snap) - at g=128 every
     block is block 0, so the whole path reduces to the original ops.
   * The internal sorted `levels` [R, 4] are captured via a scoped
     torch.Tensor.gather hook (the only .gather inside lloyd_max_quantize is
     `levels.gather(1, assignments)`); the hook calls the original gather with
     unchanged args (non-perturbing). Per group x partition we HARD-ASSERT
     that `_snap_to_levels(Wg, mask, levels)` equals the lloyd reconstruction
-    bitwise — proving the snap function replicates lloyd's own final
+    bitwise - proving the snap function replicates lloyd's own final
     assignment before it is ever used on later blocks.
 
 K2.6 EXTENSIONS (membership-axis study; same gate discipline):
@@ -55,7 +55,7 @@ K2.6 EXTENSIONS (membership-axis study; same gate discipline):
     Containers are emitted with mmode=column (colmem stream, NO m plane).
   * --fresh-masks (E2): at g > 128 the per-128-block masks used for SNAPPING
     (and stored) are recomputed at block time on the CURRENT feedback-updated
-    W — exactly the original DOML mask timing; ONLY the codebook fit at group
+    W - exactly the original DOML mask timing; ONLY the codebook fit at group
     start uses the group-start masks/weights. At g=128 the flag is inert by
     construction (every block is block 0), so the g=128 gate run must stay
     bitwise-identical to the original artifacts.
@@ -95,7 +95,7 @@ import sys
 import time
 
 REPO = os.environ.get("CRB_REPO") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-VERIFY_DIR = os.path.join(REPO, "llmdocs", "cuda_kernel", "verify")
+VERIFY_DIR = os.path.join(REPO, "logs", "cuda_kernel", "verify")
 
 # Must be set before run.py / csv_utils are imported (V1/K2-proven redirect).
 os.environ.setdefault(
@@ -130,7 +130,7 @@ def _run_argv(model_name):
     # recipe exactly; CRB_SALIENT_METRIC=hessian selects salient columns by
     # output/Hessian importance instead of |W| (fixed-bpw lever; recheck k29
     # bpw after); CRB_SALIENT_METRIC=actmag ranks columns by s_j*sum|W_ij|
-    # with s = AWQ activation scale (computed, NOT applied — isolates AWQ's
+    # with s = AWQ activation scale (computed, NOT applied - isolates AWQ's
     # partition realignment from its value reshaping).
     _salient = os.environ.get("CRB_SALIENT_METRIC", "magnitude")
     return [
@@ -151,16 +151,27 @@ def _model_n_layers(model_name):
         model_name, cache_dir=cache_dir).num_hidden_layers
 
 
+def _model_linears_per_block(model_name):
+    """Linear sublayers per decoder block: 7 (q/k/v/o/gate/up/down) for every
+    llama-style model; 4 for Phi-3 (fused qkv_proj, o_proj, fused gate_up_proj,
+    down_proj - quantized as single linears)."""
+    from transformers import AutoConfig
+    cache_dir = os.environ.get("BILLM_DOWNLOADS_DIR", "./downloads")
+    mt = AutoConfig.from_pretrained(model_name, cache_dir=cache_dir).model_type
+    return 4 if mt == "phi3" else 7
+
+
 def set_model(model_name):
     """H17-A: retarget the harness at `model_name` and rebuild RUN_ARGV.
     Default (0.6B) keeps the pre-flag behavior identical. 2026-07-20:
     EXPECTED_SUBLAYERS is derived from the model config (7 linears per
-    decoder block) — 0.6B and 1.7B both have 28 blocks, so the old 196
+    decoder block) - 0.6B and 1.7B both have 28 blocks, so the old 196
     constant was a coincidence that 4B (36 blocks) breaks."""
     global MODEL_NAME, RUN_ARGV, EXPECTED_SUBLAYERS
     MODEL_NAME = model_name
     RUN_ARGV = _run_argv(model_name)
-    EXPECTED_SUBLAYERS = 7 * _model_n_layers(model_name)
+    EXPECTED_SUBLAYERS = (_model_linears_per_block(model_name)
+                          * _model_n_layers(model_name))
 
 
 def manifest_model(dump_dir):
@@ -208,6 +219,22 @@ RUN_STATE = {
                                #   bulk/tail split search (None => original
                                #   split path completely untouched). λ=0 =>
                                #   pure K-aware distortion-optimal split.
+    "rd_nosplit": False,       # lane H: beta=0 ("no bulk") RD candidate per
+                               #   256-col group (False => untouched path).
+    "cb_gwin_rd": False,       # lane D': RD-chosen per-partition codebook
+                               #   WINDOW (bulk g in {g,2g,C}, tail g in
+                               #   {g,2g}); levels fit once per window and
+                               #   frozen (stored cb carries tied duplicates;
+                               #   k29 verifies the tie and charges 8K/g_p).
+                               #   False => byte-identical default.
+    "margin_split": None,      # lane C: T rounds of exact margin-rule bulk/
+                               #   tail reassignment (Thm 3.3) after the RD
+                               #   border pick, same bulk count per block.
+                               #   None => RD split untouched (byte-identical)
+    "sal_rd": False,           # K39 lane I: RD-chosen salient tier (count
+                               #   per block from a structural candidate set,
+                               #   width {2,3,4} bits per group) under the
+                               #   --rd-split lambda. False => byte-identical.
     "rd_iters": 8,             # K32: Lloyd iterations for the SEARCH proxy
                                #   fits only (final codebook fit stays 20).
     "bulk_k_map": None,        # K30 mixed-K: {sublayer_name -> bulk K} per-
@@ -274,13 +301,13 @@ def _snap_to_levels_assign(x, mask, levels):
 @torch.no_grad()
 def _refit_levels_from_assign(Wg, union_masks, assign_full, levels_prev,
                               col_w, part_k):
-    """K31 (DIRECTION B') — RE-FIT each partition's codebook levels as the
+    """K31 (DIRECTION B') - RE-FIT each partition's codebook levels as the
     (col_w-weighted) mean of the ORIGINAL group-start `Wg` values grouped by
     the assignment indices `assign_full[p]` captured from the PREVIOUS
     intra-block GPTQ sweep. This is the codebook half of the joint
     codebook<->GPTQ alternation: assignments are feedback-aware (from the GPTQ
     sweep), and levels are re-centered on the group-start values under those
-    assignments (NOT on the snapped values — those are a fixed point).
+    assignments (NOT on the snapped values - those are a fixed point).
 
     Per (row, partition p) and level k:
         new_level[k] = Σ_j col_w[j]·Wg[row,j]·1[assign=k] /
@@ -288,7 +315,7 @@ def _refit_levels_from_assign(Wg, union_masks, assign_full, levels_prev,
     over that partition's columns (masked by union_masks[p]). Empty clusters
     keep the previous level. Levels are kept sorted and fp8-rounded when the
     codebook dtype is fp8. Storage/structure is unchanged (still K_p sorted
-    levels per (row,group,partition), nearest-level decode) — only the level
+    levels per (row,group,partition), nearest-level decode) - only the level
     VALUES move, so packed bpw is identical.
     """
     R, Gcols = Wg.shape
@@ -315,6 +342,9 @@ def _refit_levels_from_assign(Wg, union_masks, assign_full, levels_prev,
             valid = k_wsum > 0
             lev[valid, k] = k_xsum[valid] / k_wsum[valid]
         lev, _ = lev.sort(dim=1)
+        # ABLATION (CRB_UNIFORM_LEVELS=1): re-impose a uniform grid after the
+        # refit re-centering (identity when the env is unset).
+        lev = _maybe_uniform_levels(lev, Wg, mask)
         if fp8:
             lev = _maybe_round_levels(lev)
         new_levels.append(lev)
@@ -333,17 +363,48 @@ def _maybe_round_levels(lev):
 
 
 @torch.no_grad()
+def _uniform_levels_like(Wg, mask, K):
+    """ABLATION (CRB_UNIFORM_LEVELS=1) - replace a partition's distribution-
+    optimal (Lloyd-Max) codebook with a UNIFORM scalar grid: K reconstruction
+    levels evenly spaced over each row's [min, max] of the masked group values.
+    Same [R, K] shape and count, so the container and packed bpw are IDENTICAL
+    to the Lloyd fit - only the level VALUES change. Isolates the contribution
+    of distribution-optimal level placement (the 'distribution-optimal' claim).
+    Empty rows fall back to 0 (their levels are never decoded)."""
+    xf = Wg.to(torch.float32)
+    mf = mask.to(torch.bool)
+    lo = torch.where(mf, xf, torch.full_like(xf, float("inf"))).min(
+        dim=1, keepdim=True).values                       # [R,1]
+    hi = torch.where(mf, xf, torch.full_like(xf, float("-inf"))).max(
+        dim=1, keepdim=True).values
+    empty = ~torch.isfinite(lo)
+    lo = torch.where(empty, torch.zeros_like(lo), lo)
+    hi = torch.where(empty | (hi <= lo), lo, hi)
+    if K <= 1:
+        return lo
+    ramp = torch.linspace(0.0, 1.0, K, device=Wg.device, dtype=torch.float32)
+    return lo + (hi - lo) * ramp.view(1, K)               # [R,K] ascending
+
+
+def _maybe_uniform_levels(lev, Wg, mask):
+    """Identity unless CRB_UNIFORM_LEVELS=1 (default path byte-identical)."""
+    if os.environ.get("CRB_UNIFORM_LEVELS") != "1":
+        return lev
+    return _uniform_levels_like(Wg, mask, lev.shape[1]).to(lev.dtype)
+
+
+@torch.no_grad()
 def _weighted_lloyd_max_quantize(x, mask, col_w, K=4, iters=20):
-    """K28 (DIRECTION B) — per-row *importance-weighted* Lloyd-Max.
+    """K28 (DIRECTION B) - per-row *importance-weighted* Lloyd-Max.
 
     Minimizes the column-weighted MSE  sum_{i,j} mask*col_w[j]*(x_ij - lvl)^2
     per row instead of the unweighted sum used by `binary.lloyd_max_quantize`.
-    The ASSIGNMENT step is unchanged (each weight snaps to its nearest level —
+    The ASSIGNMENT step is unchanged (each weight snaps to its nearest level -
     correct for weighted MSE too); only the CENTROID update becomes a
     col_w-weighted mean. This does NOT change the storage structure at all:
     still K levels per (row, group, partition), still nearest-level decode
     (`_snap_to_levels`), still the same membership planes. Only the *values*
-    of the levels move — so the packed bpw is identical to the unweighted
+    of the levels move - so the packed bpw is identical to the unweighted
     config at the same (g, codebook_dtype, mmode); only PPL changes.
 
     `col_w`: [cols] non-negative per-column importance weights, broadcast over
@@ -397,7 +458,7 @@ def _weighted_lloyd_max_quantize(x, mask, col_w, K=4, iters=20):
         levels = new_levels
 
     levels, _ = levels.sort(dim=1)
-    # keep levels in fp32 (as the unweighted lloyd_max_quantize does — its
+    # keep levels in fp32 (as the unweighted lloyd_max_quantize does - its
     # row_mean/row_std are fp32); the harness weight W is float() so this is
     # the same dtype the frozen-codebook snapping and dump path already use.
     rec = _snap_to_levels(x, mask, levels)
@@ -429,7 +490,7 @@ def _col_weights(H_diag_raw, Hinv):
       - 'hdiag': the (damped) diagonal of the Gram matrix H = X Xᵀ, i.e. each
         input dim's activation energy (LeanQuant-style saliency).
       - 'gptq' : 1/d_j² where d_j = Hinv[j,j] is the diagonal of the upper
-        Cholesky of H⁻¹ — this is EXACTLY the per-column loss coefficient GPTQ
+        Cholesky of H⁻¹ - this is EXACTLY the per-column loss coefficient GPTQ
         itself sums (bigptq.py `Losses1 = (w-q)²/d²`), so weighting the fit by
         it makes the codebook minimize the same objective GPTQ optimizes.
     Returns None for 'none' (weighting disabled)."""
@@ -468,7 +529,7 @@ def _column_block_masks(Wblk, Hblk, metric, orders):
     Hard-asserts: masks column-wise, disjoint, covering.
     """
     R, nc = Wblk.shape
-    # metric dispatch — verbatim semantics of utils/structure.py
+    # metric dispatch - verbatim semantics of utils/structure.py
     if metric == "hessian":
         target = Wblk ** 2 / (torch.diag(Hblk).reshape((1, -1))) ** 2
     elif metric == "magnitude":
@@ -543,8 +604,8 @@ def _column_block_masks(Wblk, Hblk, metric, orders):
 @torch.no_grad()
 def _resplit_bulk_frac(W_blk, masks):
     """K30 --bulk-frac β: RE-SPLIT the non-salient elements (bulk ∪ tail) of a
-    128-col block into a new bulk/tail so that ≈β of those elements — the
-    smallest-|W| ones — become the NEW bulk (mask1) and the rest the NEW tail
+    128-col block into a new bulk/tail so that ≈β of those elements - the
+    smallest-|W| ones - become the NEW bulk (mask1) and the rest the NEW tail
     (mask2). mask3 (salient) is kept EXACTLY. Purely element-wise, per block.
 
     The threshold is the β-quantile of the block's non-salient |W| values, so
@@ -576,15 +637,30 @@ def _resplit_bulk_frac(W_blk, masks):
 RD_GRID = tuple(round(0.40 + 0.05 * i, 2) for i in range(10))  # 0.40..0.85
 
 
+def _rd_grid():
+    """K35 --rd-grid-hi: the beta candidate grid 0.40, 0.45, ... up to and
+    including hi (hi itself appended when it is not on the 0.05 lattice).
+    Default hi=0.85 reproduces RD_GRID exactly (byte-identical default)."""
+    hi = float(RUN_STATE.get("rd_grid_hi", 0.85))
+    g = [round(0.40 + 0.05 * i, 2) for i in range(60)
+         if 0.40 + 0.05 * i <= hi + 1e-9]
+    if round(hi, 2) not in g:
+        g.append(round(hi, 2))
+    return tuple(g)
+
+
 def _bits_for_k(kmax):
     """Fixed-width bits for code values 0..kmax-1 (same rule as
     k29_honest_bpw._bits_for_k, so the rate model matches the honest
-    accounting): K<=1 -> 0, K=2 -> 1, K in {3,4} -> 2."""
+    accounting): K<=1 -> 0, K=2 -> 1, K in {3,4} -> 2, K in 5..8 -> 3
+    (the 3-bit width exists only for the K34 colclass 8-level class)."""
     if kmax <= 1:
         return 0
     if kmax <= 2:
         return 1
-    return 2
+    if kmax <= 4:
+        return 2
+    return 3
 
 
 @torch.no_grad()
@@ -594,13 +670,13 @@ def _rd_split_masks(W_blk, masks, col_w_blk, part_k):
     EXACTLY; only the bulk/tail border of the non-salient set moves.
 
     Candidate borders: the |W| β-quantile thresholds over the block's
-    non-salient elements for β in RD_GRID (0.40..0.85, step .05) — the same
+    non-salient elements for β in RD_GRID (0.40..0.85, step .05) - the same
     threshold rule as `_resplit_bulk_frac`, swept instead of fixed. Each
     candidate is scored with the RD Lagrangian
 
         cost(β) = D(β) + λ · R(β)
 
-      D(β): col_w-weighted SSE of the REAL K-model — a K_bulk-level Lloyd fit
+      D(β): col_w-weighted SSE of the REAL K-model - a K_bulk-level Lloyd fit
         on the candidate bulk plus a K_tail-level Lloyd fit on the candidate
         tail, via the harness's own `_weighted_lloyd_max_quantize`.
         DOCUMENTED PROXY: the search fits are per (row, BLOCK) with
@@ -612,7 +688,7 @@ def _rd_split_masks(W_blk, masks, col_w_blk, part_k):
         primitive, so this is exactly the per-candidate fit).
       R(β): code + membership bits over the block's non-salient elements:
         n_bulk·bits(K_bulk) + n_tail·bits(K_tail) + n_ns·H2(n_bulk/n_ns)
-        (binary entropy) — matching k29_honest_bpw's honest accounting
+        (binary entropy) - matching k29_honest_bpw's honest accounting
         (reduced-width code planes + lzma-coded membership).
       λ: weighted-squared-error per bit. λ=0 => pure K-aware
         distortion-optimal split. One global λ enforces the equal-slope
@@ -624,7 +700,7 @@ def _rd_split_masks(W_blk, masks, col_w_blk, part_k):
     The per-block D/R curves over the candidate grid are returned in `info`
     so any λ can be re-simulated offline from a λ=0 run's manifest.
 
-    When RUN_STATE['rd_split'] is None the caller never invokes this — the
+    When RUN_STATE['rd_split'] is None the caller never invokes this - the
     default path is byte-identical to the original."""
     lam = float(RUN_STATE["rd_split"])
     m_bulk, m_tail, m_sal = masks
@@ -640,10 +716,11 @@ def _rd_split_masks(W_blk, masks, col_w_blk, part_k):
 
     absW = W_blk.abs().to(torch.float32)
     vals = absW[nonsal]
-    qs = torch.tensor(RD_GRID, dtype=torch.float32, device=W_blk.device)
+    grid = _rd_grid()
+    qs = torch.tensor(grid, dtype=torch.float32, device=W_blk.device)
     thrs = torch.quantile(vals, qs)                       # [n_grid]
     cand_bulks, cand_tails, keep = [], [], []
-    for ci in range(len(RD_GRID)):
+    for ci in range(len(grid)):
         cb_ = nonsal & (absW <= thrs[ci])
         nb = int(cb_.sum().item())
         if nb == 0 or nb == n_ns:
@@ -679,35 +756,583 @@ def _rd_split_masks(W_blk, masks, col_w_blk, part_k):
     cost = D + lam * Rbits
     best = int(torch.argmin(cost).item())
 
+    ns_info = {}
+    if RUN_STATE.get("rd_nosplit", False):
+        # lane H: the beta=0 candidate (empty bulk; every non-salient weight
+        # in the K_tail-level tail). Same proxy as the split candidates (per
+        # (row, BLOCK) Lloyd, rd_iters, same distortion weights cw). Rate:
+        # n_ns*bits(K_tail) code bits and NO membership bits. The bulk-
+        # codebook term and the per-group flag are added at GROUP level by
+        # `_nosplit_group_decision` (codebooks are per (row, 256-col group)).
+        rec0, _ = _weighted_lloyd_max_quantize(W_blk, nonsal, cw, K=K_t,
+                                               iters=it)
+        D0 = float((((W_blk.to(torch.float32) - rec0) ** 2) * nonsal.float()
+                    * cw.view(1, nc)).sum().item())
+        R0 = float(n_ns) * bits_t
+        ns_info = {"ns_D0": float(f"{D0:.6g}"), "ns_R0": R0,
+                   "ns_cost_split": float(cost[best].item()),
+                   "ns_cost0": D0 + lam * R0}
+
     new_bulk, new_tail = cand_bulks[best], cand_tails[best]
+    ms_info = {}
+    T_ms = RUN_STATE.get("margin_split", None)
+    if T_ms:
+        # lane C: exact tier assignment at the RD-chosen cardinality
+        # (Theorem 3.3 / Corollary 3.5), alternated with codebook refits.
+        new_bulk, new_tail, ms_info = _margin_reassign(
+            W_blk, new_bulk, new_tail, cw, K_b, K_t, it, int(T_ms))
     # hard invariant: {new_bulk, new_tail, salient} is a disjoint cover.
     cover = (new_bulk.to(torch.int32) + new_tail.to(torch.int32)
              + m_sal.to(torch.int32))
     assert bool((cover == 1).all()), "rd-split broke disjoint cover"
     info = {
-        "rd_beta": RD_GRID[keep[best]],
+        "rd_beta": grid[keep[best]],
         "rd_frac": round(float(p_c[best].item()), 5),
-        "rd_cands": [RD_GRID[k] for k in keep],
+        "rd_cands": [grid[k] for k in keep],
         "rd_D": [float(f"{v:.6g}") for v in D.tolist()],
         "rd_R": [float(f"{v:.6g}") for v in Rbits.tolist()],
         "rd_fracs": [round(float(v), 5) for v in p_c.tolist()],
     }
+    info.update(ms_info)
+    info.update(ns_info)
     return (new_bulk, new_tail, m_sal), info
 
 
+@torch.no_grad()
+def _provisional_masks(W, Hinv, self_, orders, blocksize=128, beta=0.80):
+    """lane D': full-layer PROVISIONAL (bulk, tail, salient) masks on the
+    layer-start W: salient columns from the unmodified per-128-block primitive
+    (same call as `_compute_block_masks`' element path), bulk/tail by the
+    fixed beta-quantile of non-salient |W| per block. Used ONLY to choose and
+    fit per-partition codebook windows; the production masks are still the
+    group-time RD masks."""
+    R, C = W.shape
+    m = [torch.zeros(R, C, dtype=torch.bool, device=W.device) for _ in range(3)]
+    for st in range(0, C, blocksize):
+        ed = min(st + blocksize, C)
+        _cs = actmag_col_scale(self_.layer, st, ed, self_.salient_metric)
+        if _cs is not None:
+            m1b, m2b, m3b = bigptq.structural_guassian_distribution(
+                W[:, st:ed], Hinv[st:ed, st:ed], self_.salient_metric, 50,
+                orders=orders, col_scale=_cs)
+        else:
+            m1b, m2b, m3b = bigptq.structural_guassian_distribution(
+                W[:, st:ed], Hinv[st:ed, st:ed], self_.salient_metric, 50,
+                orders=orders)
+        nonsal = m1b | m2b
+        absW = W[:, st:ed].abs().to(torch.float32)
+        vals = absW[nonsal]
+        thr = torch.quantile(vals, beta) if vals.numel() else 0.0
+        bulk = nonsal & (absW <= thr)
+        m[0][:, st:ed] = bulk
+        m[1][:, st:ed] = nonsal & ~bulk
+        m[2][:, st:ed] = m3b
+    return m
+
+
+@torch.no_grad()
+def _window_D(W, mask, col_w, K, g, iters):
+    """col_w-weighted SSE of a per-(row, g-window) K-level Lloyd proxy fit."""
+    R, C = W.shape
+    cw = (torch.ones(C, device=W.device) if col_w is None
+          else col_w.to(torch.float32).clamp(min=0))
+    D = 0.0
+    for st in range(0, C, g):
+        ed = min(st + g, C)
+        rec, _ = _weighted_lloyd_max_quantize(W[:, st:ed], mask[:, st:ed],
+                                              cw[st:ed], K=K, iters=iters)
+        D += float((((W[:, st:ed].float() - rec) ** 2) * mask[:, st:ed].float()
+                    * cw[st:ed].view(1, -1)).sum().item())
+    return D
+
+
+@torch.no_grad()
+def _choose_cb_windows(W, pmasks, col_w, part_k, g_eff, lam, iters):
+    """lane D': per layer, pick the bulk window g_b in {g, 2g, C} and the tail
+    window g_t in {g, 2g} by the RD rule  argmin_g D(g) + lam * 8*K_p*R*(C/g)
+    (D = proxy Lloyd distortion on the provisional masks; R = codebook bits).
+    Separable across partitions. Returns ({0: g_b, 1: g_t, 2: g_eff}, info)."""
+    R, C = W.shape
+    choice, info = {2: g_eff}, {}
+    for p, cands in ((0, (g_eff, 2 * g_eff, C)), (1, (g_eff, 2 * g_eff))):
+        K = int(part_k[p])
+        best = None
+        rows = {}
+        for g in cands:
+            if g > C or C % g:
+                continue
+            D = _window_D(W, pmasks[p], col_w, K, g, iters)
+            Rb = 8.0 * K * R * (C / g)
+            cost = D + lam * Rb
+            rows[g] = (round(D, 4), Rb)
+            if best is None or cost < best[0]:
+                best = (cost, g)
+        choice[p] = best[1]
+        info[p] = {"g": best[1], "cands": {str(g): v for g, v in rows.items()}}
+    return choice, info
+
+
+@torch.no_grad()
+def _fit_window_levels(W, mask, col_w, K, st, ed):
+    """Production-strength (20-iter, hdiag-weighted when enabled) Lloyd fit of
+    one partition's codebook over the column window [st, ed) of the CURRENT
+    W, fp8-rounded like `_fit_group_codebooks`. Returns levels [R, K]."""
+    cw = (torch.ones(ed - st, device=W.device) if col_w is None
+          else col_w[st:ed])
+    _, lev = _weighted_lloyd_max_quantize(W[:, st:ed], mask[:, st:ed], cw,
+                                          K=K, iters=20)
+    return _maybe_round_levels(lev)
+
+
+@torch.no_grad()
+def _lloyd_warm(x, mask, cw, levels, iters):
+    """`iters` weighted Lloyd steps WARM-STARTED from `levels` [R, K]
+    (nearest-level assignment, col_w-weighted centroid update, empty cells
+    keep their level), returning sorted levels. Same update rule as
+    `_weighted_lloyd_max_quantize`, minus its fresh init, so the objective
+    Phi is non-increasing across the outer margin rounds (SDOML Alg. 1)."""
+    rows, cols = x.shape
+    xf = x.to(torch.float32)
+    wm = cw.to(torch.float32).clamp(min=0).view(1, cols) * mask.float()
+    K = levels.shape[1]
+    for _ in range(iters):
+        _, assign = _snap_to_levels_assign(xf, mask, levels)
+        new_levels = levels.clone()
+        for k in range(K):
+            wk = wm * ((assign == k) & mask).float()
+            den = wk.sum(dim=1)
+            num = (wk * xf).sum(dim=1)
+            upd = den > 0
+            new_levels[upd, k] = num[upd] / den[upd]
+        if torch.allclose(new_levels, levels, atol=1e-6):
+            levels = new_levels
+            break
+        levels = new_levels
+    levels, _ = levels.sort(dim=1)
+    return levels
+
+
+@torch.no_grad()
+def _margin_reassign(W_blk, bulk, tail, cw, K_b, K_t, iters, T):
+    """lane C: alternate (per-row proxy) codebook refit <-> exact tier
+    reassignment for T rounds on one 128-col block, at FIXED tail count
+    n_t = tail.sum() (the RD rule's choice), so code-plane bits are unchanged.
+
+    Round t: refit C_b (K_b levels) on the current bulk and C_t (K_t levels)
+    on the current tail (warm-started weighted Lloyd, `iters` steps); then
+    for every non-salient weight the Legendre margin of Theorem 3.3
+
+        mu_ij = h_j [ min_{y in C_b(i)} (w_ij - y)^2 - min_{y in C_t(i)} (w_ij - y)^2 ]
+
+    with h_j = cw (the hdiag importance); the n_t largest mu become the tail,
+    the rest the bulk (exact minimiser of the weighted distortion at this
+    cardinality for the current codebooks). Phi = sum h (w - nearest own-tier
+    level)^2 is non-increasing in both half-steps. Stops early when the tier
+    assignment is a fixed point. Returns (bulk, tail, stats)."""
+    nonsal = bulk | tail
+    n_t = int(tail.sum().item())
+    R, nc = W_blk.shape
+    xf = W_blk.to(torch.float32)
+    w1 = cw.to(torch.float32).clamp(min=0).view(1, nc)
+    _, lev_b = _weighted_lloyd_max_quantize(W_blk, bulk, cw, K=K_b, iters=iters)
+    _, lev_t = _weighted_lloyd_max_quantize(W_blk, tail, cw, K=K_t, iters=iters)
+
+    def _d_near(lev):                      # [R, nc] nearest-level sq. error
+        d = (xf.unsqueeze(2) - lev.unsqueeze(1)) ** 2
+        return d.min(dim=2).values
+
+    def _phi(b, t, lb, lt):
+        return float(((w1 * (_d_near(lb) * b.float()
+                             + _d_near(lt) * t.float())).sum()).item())
+
+    phi0 = _phi(bulk, tail, lev_b, lev_t)
+    tail0 = tail.clone()
+    rounds = 0
+    phi = phi0
+    for _ in range(T):
+        mu = w1 * (_d_near(lev_b) - _d_near(lev_t))
+        mu = mu.masked_fill(~nonsal, float("-inf"))
+        idx = torch.topk(mu.flatten(), n_t).indices
+        tail_new = torch.zeros(R * nc, dtype=torch.bool, device=W_blk.device)
+        tail_new[idx] = True
+        tail_new = tail_new.view(R, nc)
+        bulk_new = nonsal & ~tail_new
+        rounds += 1
+        changed = bool((tail_new != tail).any().item())
+        tail, bulk = tail_new, bulk_new
+        lev_b = _lloyd_warm(W_blk, bulk, cw, lev_b, iters)
+        lev_t = _lloyd_warm(W_blk, tail, cw, lev_t, iters)
+        phi = _phi(bulk, tail, lev_b, lev_t)
+        if not changed:
+            break
+    n_moved = int((tail != tail0).sum().item())
+    return bulk, tail, {
+        "ms_rounds": rounds,
+        "ms_moved_frac": round(n_moved / max(int(nonsal.sum().item()), 1), 5),
+        "ms_phi0": float(f"{phi0:.6g}"),
+        "ms_phiT": float(f"{phi:.6g}"),
+    }
+
+
+@torch.no_grad()
+def _rd_column_classes(W_blk, m_sal, col_w_blk, part_k):
+    """K34 --mmode colclass: COLUMN-structured width classes for one 128-col
+    block. The three partitions become width classes with level counts
+    part_k = (K_0, K_1, K_2) (the falsifier uses (2, 4, 8) = 1/2/3 code bits).
+    Salient columns (mask3 of the unmodified DOML search, column-wise) are
+    pinned to class 2; every other column j picks its class by the RD rule
+
+        class(j) = argmin_p  D_j(K_p) + lam * R * bits(K_p)
+
+    with D_j(K) the col_w-weighted SSE of column j under a per-row K-level
+    Lloyd-Max fit of ALL non-salient columns of the block (pooled proxy: one
+    batched `_weighted_lloyd_max_quantize` call per K with RUN_STATE
+    ['rd_iters'] iterations, no fp8 rounding; the production codebooks are the
+    untouched per-(row, group, class) fits of `_fit_group_codebooks`), and
+    R*bits(K) the code bits of the column at that width. The 2-bit/column
+    class map is a constant in the rule (it is stored once per column) and is
+    priced by k29. lam is RUN_STATE['rd_split'], one global value, so the
+    equal-slope condition holds across every block and layer. Ties go to the
+    cheaper class (argmin picks the lowest index).
+
+    Returns ((m0, m1, m2) column-wise bool [R, nc], info) with
+    info['cc_D'] = float32 [nc, 3] per-column D_j(K_p) (NaN on salient
+    columns) so any lam can be re-simulated offline from the dump."""
+    lam = float(RUN_STATE["rd_split"])
+    R, nc = W_blk.shape
+    sal_col = m_sal[0]
+    assert torch.equal(m_sal, sal_col.unsqueeze(0).expand_as(m_sal)), \
+        "salient mask is not column-wise"
+    nonsal_col = ~sal_col
+    n_ns = int(nonsal_col.sum().item())
+    Ks = [int(k) for k in part_k]
+    bits = torch.tensor([_bits_for_k(k) for k in Ks], dtype=torch.float32,
+                        device=W_blk.device)
+    D = torch.full((3, nc), float("nan"), dtype=torch.float32,
+                   device=W_blk.device)
+    cls = torch.full((nc,), 2, dtype=torch.long, device=W_blk.device)
+    if n_ns > 0:
+        if col_w_blk is None:
+            cw = torch.ones(nc, device=W_blk.device, dtype=torch.float32)
+        else:
+            cw = col_w_blk.to(torch.float32).clamp(min=0)
+        it = int(RUN_STATE.get("rd_iters", 8))
+        mask_ns = nonsal_col.unsqueeze(0).expand(R, nc)
+        Xf = W_blk.to(torch.float32)
+        for p, K in enumerate(Ks):
+            rec, _ = _weighted_lloyd_max_quantize(W_blk, mask_ns, cw, K=K,
+                                                  iters=it)
+            D[p] = ((Xf - rec) ** 2 * mask_ns.float()).sum(dim=0) * cw
+        cost = D + lam * float(R) * bits.view(3, 1)           # [3, nc]
+        cls_ns = cost.argmin(dim=0)
+        cls = torch.where(nonsal_col, cls_ns, cls)
+    masks = tuple((cls == p).unsqueeze(0).expand(R, nc).clone()
+                  for p in range(3))
+    cover = sum(m.to(torch.int32) for m in masks)
+    assert bool((cover == 1).all()), "colclass broke disjoint cover"
+    info = {
+        "cc_n": [int((cls == p).sum().item()) for p in range(3)],
+        "cc_n_sal": int(sal_col.sum().item()),
+        "cc_D": D.t().detach().cpu().numpy().astype(np.float32),   # [nc, 3]
+        "cc_sal": sal_col.detach().cpu().numpy(),
+    }
+    return masks, info
+
+
+def _nosplit_group_decision(blocks, R, part_k):
+    """lane H --rd-nosplit: decide, per 256-column GROUP (the codebook unit),
+    between the RD-chosen bulk/tail split of each of its blocks and "no
+    split" (beta=0: empty bulk in every row of the group, all non-salient
+    weights in the K_tail-level tail). Decision unit = the whole group (all
+    rows, both 128-col blocks), so the rate accounting is exact:
+
+      split   = sum_b [D_b(beta*_b) + lam*R_b(beta*_b)] + lam*8*K_bulk*R
+                (R_b = code + H2 membership bits; + the bulk codebook: K_bulk
+                 fp8 levels per row of the group)
+      nosplit = sum_b [D_b(0) + lam*n_ns_b*bits(K_tail)]
+                (no membership bits, no bulk codebook)
+
+    The 1-bit per-group flag is paid in BOTH options (it is stored for every
+    group), so it does not move the argmin; k29 --nosplit charges it. A group
+    with any block lacking the beta=0 curve (rd guard) stays split.
+    Returns the (possibly re-masked) blocks list; block infos gain
+    ns_flag (0/1) and the group costs."""
+    lam = float(RUN_STATE["rd_split"])
+    K_b = int(part_k[0]) if part_k is not None else \
+        int(RUN_STATE.get("partition_k", (4, 4, 4))[0])
+    infos = [b[3] for b in blocks]
+    force = RUN_STATE.get("_ns_force", None)      # selftest-only override
+    if not all(i and "ns_cost0" in i for i in infos):
+        for i in infos:
+            if i is not None:
+                i["ns_flag"] = 0
+        return blocks
+    c_split = sum(i["ns_cost_split"] for i in infos) + lam * 8.0 * K_b * R
+    c_ns = sum(i["ns_cost0"] for i in infos)
+    flag = (c_ns < c_split) if force is None else bool(force)
+    out = []
+    for bi, (st, ed, bm, info) in enumerate(blocks):
+        info["ns_flag"] = int(flag)
+        if bi == 0:
+            info["ns_grp_cost_split"] = float(f"{c_split:.6g}")
+            info["ns_grp_cost0"] = float(f"{c_ns:.6g}")
+            info["ns_grp_cbbits"] = 8 * K_b * R
+        if flag:
+            m_bulk, m_tail, m_sal = bm
+            nb = torch.zeros_like(m_bulk)
+            nt = m_bulk | m_tail
+            cover = (nb.to(torch.int32) + nt.to(torch.int32)
+                     + m_sal.to(torch.int32))
+            assert bool((cover == 1).all()), "nosplit broke disjoint cover"
+            bm = (nb, nt, m_sal)
+            info["rd_beta_split"] = info.get("rd_beta")
+            info["rd_beta"] = 0.0
+            info["rd_frac"] = 0.0
+        out.append((st, ed, bm, info))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# K39 lane I --sal-rd: the salient-column tier as an RD decision.
+# ---------------------------------------------------------------------------
+SALRD_KS = (4, 8, 16, 32)       # top-k ladder (geometric, x2 per step; 0 and
+                                # the incumbent DOML set are added per block)
+SALRD_WIDTHS = (2, 3, 4)        # salient code width (bits) -> K = 2**w levels
+
+
+@torch.no_grad()
+def _lloyd_w2d(x, mask, w, K, iters):
+    """Batched per-row weighted Lloyd-Max with a FULL [N, c] weight matrix
+    (rows independent; the column weights may differ per stacked row-block).
+    Same init / assignment / centroid rules as `_weighted_lloyd_max_quantize`
+    (normal-quantile init around the weighted row mean/std, nearest-level
+    assignment, weighted-mean centroids). Returns the reconstruction."""
+    xf = x.to(torch.float32)
+    mf = mask.float()
+    wm = w.to(torch.float32).clamp(min=0) * mf
+    wsum = wm.sum(dim=1, keepdim=True).clamp(min=1e-30)
+    mu = (wm * xf).sum(dim=1, keepdim=True) / wsum
+    sd = ((wm * (xf - mu) ** 2).sum(dim=1, keepdim=True) / wsum).sqrt() \
+        .clamp(min=1e-8)
+    if K == 4:
+        ip = torch.tensor([-1.5104, -0.4528, 0.4528, 1.5104],
+                          device=x.device, dtype=torch.float32)
+    else:
+        q = (torch.arange(K, device=x.device, dtype=torch.float32) + 0.5) / K
+        ip = torch.distributions.Normal(0.0, 1.0).icdf(q)
+    lev = (mu + sd * ip.unsqueeze(0)).sort(dim=1).values
+    # nearest level via midpoints of the SORTED levels (O(c log K) instead of
+    # an [N, c, K] distance tensor); centroids by scatter_add.
+    a = None
+    for _ in range(iters + 1):
+        mid = (0.5 * (lev[:, 1:] + lev[:, :-1])).contiguous()
+        a = torch.searchsorted(mid, xf.contiguous())            # [N, c]
+        if _ == iters:
+            break
+        ws = torch.zeros_like(lev).scatter_add_(1, a, wm)
+        xs = torch.zeros_like(lev).scatter_add_(1, a, wm * xf)
+        lev = torch.where(ws > 0, xs / ws.clamp(min=1e-30), lev) \
+            .sort(dim=1).values
+    return lev.gather(1, a) * mf
+
+
+@torch.no_grad()
+def _salrd_group_decision(W, grp_st, grp_ed, Hinv, self_, orders, blocksize,
+                          col_w_full, rd_w_full, part_k):
+    """K39 --sal-rd: choose, per codebook GROUP, the salient-column tier by
+    the SAME Lagrangian as the --rd-split bulk/tail border (same lambda, same
+    Fisher/sensitivity-scaled distortion weights h):
+
+      per 128-col block b, candidate salient column sets S_b:
+        {} (no salient tier), top-k columns by the Fisher column energy
+        e_j = h_j * sum_i W_ij^2 for k in SALRD_KS (geometric ladder), and
+        the incumbent DOML set (the unmodified structural_searching output);
+      per group, salient width w in SALRD_WIDTHS (K = 2^w Lloyd levels per
+        (row, group), shared by all blocks of the group).
+
+      cost = sum_b [ min_beta D_ns,b(S_b, beta) + lam R_ns,b(S_b, beta) ]
+           + D_sal(S, w) + lam [ R*n_sal*w + 8*K_eff*R + 2 ]   (n_sal > 0)
+
+    D_ns / R_ns: the existing K-aware bulk/tail RD search (`_rd_split_masks`)
+    on the candidate's non-salient set (code + H2 membership bits). D_sal: the
+    h-weighted SSE of a K-level per-(row, GROUP) Lloyd fit on the union of
+    the group's salient columns (the final codebook unit, so not a per-block
+    proxy). Rate: codes R*n_sal*w, codebook K_eff fp8 levels per row
+    (K_eff = min(2^w, n_sal); widths with 2^w > n_sal are not offered beyond
+    w=2), 2-bit per-group width code. The salient bitmap (1 bit/column) is
+    paid for every candidate and does not move the argmin. Returns
+    (blocks, K_sal) with blocks = [(st, ed, (bulk, tail, sal), info)]."""
+    lam = float(RUN_STATE["rd_split"])
+    R = W.shape[0]
+    it = int(RUN_STATE.get("rd_iters", 8))
+    dev = W.device
+    per_block = []                     # [(st, ed, [cand dicts])]
+    for st in range(grp_st, grp_ed, blocksize):
+        ed = min(st + blocksize, grp_ed)
+        Wb = W[:, st:ed]
+        nc = ed - st
+        if rd_w_full is not None:
+            h = rd_w_full[st:ed].to(torch.float32)
+        elif col_w_full is not None:
+            h = col_w_full[st:ed].to(torch.float32)
+        else:
+            h = torch.ones(nc, device=dev, dtype=torch.float32)
+        _cs = actmag_col_scale(self_.layer, st, ed, self_.salient_metric)
+        if _cs is not None:
+            m1b, m2b, m3b = bigptq.structural_guassian_distribution(
+                Wb, Hinv[st:ed, st:ed], self_.salient_metric, 50,
+                orders=orders, col_scale=_cs)
+        else:
+            m1b, m2b, m3b = bigptq.structural_guassian_distribution(
+                Wb, Hinv[st:ed, st:ed], self_.salient_metric, 50,
+                orders=orders)
+        inc = m3b[0].clone()
+        energy = h * (Wb.to(torch.float32) ** 2).sum(dim=0)
+        order = torch.argsort(energy, descending=True, stable=True)
+        sets = [("k0", torch.zeros(nc, dtype=torch.bool, device=dev))]
+        for k in SALRD_KS:
+            if k <= nc - 8:
+                s_ = torch.zeros(nc, dtype=torch.bool, device=dev)
+                s_[order[:k]] = True
+                sets.append((f"k{k}", s_))
+        sets.append(("inc", inc))
+        cands = []
+        for lab, s_ in sets:
+            dup = [c for c in cands if torch.equal(c["sal"], s_)]
+            if dup:
+                dup[0]["labels"].append(lab)
+                continue
+            se = s_.unsqueeze(0).expand(R, nc)
+            masks0 = (~se, torch.zeros_like(se), se.clone())
+            bm, info = _rd_split_masks(Wb, masks0, h, part_k)
+            if "rd_D" in info:
+                cst = min(d + lam * r for d, r in zip(info["rd_D"],
+                                                       info["rd_R"]))
+            else:                                  # rd guard: no split curve
+                cst = float("inf")
+            cands.append({"labels": [lab], "sal": s_.clone(), "masks": bm,
+                          "info": info, "ns_cost": cst,
+                          "n": int(s_.sum().item())})
+        per_block.append((st, ed, h, cands))
+
+    # --- group-level enumeration over the product of block candidates -------
+    import itertools
+    combos = list(itertools.product(*[range(len(c)) for _, _, _, c in
+                                      per_block]))
+    Wg = W[:, grp_st:grp_ed]
+    hg = torch.cat([h for _, _, h, _ in per_block])                # [G]
+    Gc = grp_ed - grp_st
+    best = (float("inf"), None, None, None)
+    sal_D = {}
+    for w in SALRD_WIDTHS:
+        K = 2 ** w
+        todo = []
+        for ci, combo in enumerate(combos):
+            n = sum(per_block[b][3][k]["n"] for b, k in enumerate(combo))
+            if n == 0 or (w > 2 and K > n):
+                continue
+            todo.append(ci)
+        if not todo:
+            continue
+        # union column masks [ncombo, G] -> compact to the max union width
+        um = torch.stack([torch.cat([per_block[b][3][k]["sal"]
+                                     for b, k in enumerate(combos[ci])])
+                          for ci in todo])                       # [n, G]
+        nmax = int(um.sum(dim=1).max().item())
+        cidx = torch.argsort((~um).to(torch.int8), dim=1,
+                             stable=True)[:, :nmax]              # [n, nmax]
+        cval = um.gather(1, cidx)                                # [n, nmax]
+        per_chunk = max(1, int(1.2e8 // max(1, R * nmax * K)))
+        for c0 in range(0, len(todo), per_chunk):
+            sl = slice(c0, c0 + per_chunk)
+            ci_ = cidx[sl]
+            nb_ = ci_.shape[0]
+            X = Wg.to(torch.float32)[:, ci_.reshape(-1)].view(
+                R, nb_, nmax).permute(1, 0, 2).reshape(nb_ * R, nmax)
+            M = cval[sl].unsqueeze(1).expand(nb_, R, nmax).reshape(
+                nb_ * R, nmax)
+            Hw = hg[ci_.reshape(-1)].view(nb_, 1, nmax).expand(
+                nb_, R, nmax).reshape(nb_ * R, nmax)
+            rec = _lloyd_w2d(X, M, Hw, K, it)
+            d = (((X - rec) ** 2) * M.float() * Hw).view(nb_, R, nmax) \
+                .sum(dim=(1, 2))
+            for j, ci in enumerate(todo[sl]):
+                sal_D[(ci, w)] = float(d[j].item())
+    for ci, combo in enumerate(combos):
+        ns = sum(per_block[b][3][k]["ns_cost"] for b, k in enumerate(combo))
+        n = sum(per_block[b][3][k]["n"] for b, k in enumerate(combo))
+        if n == 0:
+            opts = [(0, 0.0, 0.0)]
+        else:
+            opts = []
+            for w in SALRD_WIDTHS:
+                if (ci, w) not in sal_D:
+                    continue
+                Keff = min(2 ** w, n)
+                rate = R * n * w + 8.0 * Keff * R + 2.0
+                opts.append((w, sal_D[(ci, w)], rate))
+        for w, Ds, Rs in opts:
+            c = ns + Ds + lam * Rs
+            if c < best[0]:
+                best = (c, ci, w, (ns, Ds, Rs))
+    _, ci, w, (ns, Ds, Rs) = best
+    combo = combos[ci]
+    n_tot = sum(per_block[b][3][k]["n"] for b, k in enumerate(combo))
+    K_sal = (2 ** w) if n_tot > 0 else 4
+    out = []
+    for b, k in enumerate(combo):
+        st, ed, _, cands = per_block[b]
+        cd = cands[k]
+        info = dict(cd["info"])
+        info.update({"sr_lab": cd["labels"][0], "sr_labs": cd["labels"],
+                     "sr_n": cd["n"], "sr_w": int(w),
+                     "sr_inc_n": int(next(c for c in cands
+                                          if "inc" in c["labels"])["n"]),
+                     "sr_cands": [[c["labels"][0], c["n"],
+                                   float(f"{c['ns_cost']:.6g}")]
+                                  for c in cands]})
+        if b == 0:
+            info.update({"sr_grp_cost": float(f"{best[0]:.6g}"),
+                         "sr_grp_Dsal": float(f"{Ds:.6g}"),
+                         "sr_grp_Rsal": float(Rs),
+                         "sr_grp_K": int(K_sal)})
+        m_b, m_t, m_s = cd["masks"]
+        cover = (m_b.to(torch.int32) + m_t.to(torch.int32)
+                 + m_s.to(torch.int32))
+        assert bool((cover == 1).all()), "sal-rd broke disjoint cover"
+        out.append((st, ed, cd["masks"], info))
+    return out, K_sal
+
+
 def _compute_block_masks(W, st, ed, Hinv, self_, orders, col_w_blk=None,
-                         part_k=None):
+                         part_k=None, rd_w_blk=None):
     """Per-128-block 3-way masks on the CURRENT W (unmodified primitive in
-    element mmode; the E1 column-membership search in column mmode)."""
+    element mmode; the E1 column-membership search in column mmode; the K34
+    RD width-class rule in colclass mmode)."""
     if RUN_STATE["mmode"] == "column":
         masks, info = _column_block_masks(W[:, st:ed], Hinv[st:ed, st:ed],
                                           self_.salient_metric, orders)
+    elif RUN_STATE["mmode"] == "colclass":
+        # K34: salient columns from the UNMODIFIED DOML search (same call as
+        # the element path), then the per-column RD width-class rule.
+        _cs = actmag_col_scale(self_.layer, st, ed, self_.salient_metric)
+        if _cs is not None:
+            _m1b, _m2b, m3b = bigptq.structural_guassian_distribution(
+                W[:, st:ed], Hinv[st:ed, st:ed], self_.salient_metric, 50,
+                orders=orders, col_scale=_cs)
+        else:
+            _m1b, _m2b, m3b = bigptq.structural_guassian_distribution(
+                W[:, st:ed], Hinv[st:ed, st:ed], self_.salient_metric, 50,
+                orders=orders)
+        if part_k is None:
+            part_k = RUN_STATE.get("partition_k", (4, 4, 4))
+        masks, info = _rd_column_classes(W[:, st:ed], m3b, col_w_blk, part_k)
     else:
         # CRB_SALIENT_METRIC=actmag: activation-scaled magnitude column
         # RANKING (weights untouched). _cs is None unless the metric is
         # "actmag" AND this linear carries a stashed AWQ scale; the legacy
         # call stays byte-identical in that case (and keeps the K2 dump
-        # _sgd_wrapper — original signature — working).
+        # _sgd_wrapper - original signature - working).
         _cs = actmag_col_scale(self_.layer, st, ed, self_.salient_metric)
         if _cs is not None:
             m1b, m2b, m3b = bigptq.structural_guassian_distribution(
@@ -720,19 +1345,31 @@ def _compute_block_masks(W, st, ed, Hinv, self_, orders, col_w_blk=None,
         if RUN_STATE.get("rd_split", None) is not None:
             # K32 --rd-split: K-aware RD sweep of the bulk/tail border
             # (mutually exclusive with --bulk-frac; argparse enforces it).
-            masks, info = _rd_split_masks(W[:, st:ed], (m1b, m2b, m3b),
-                                          col_w_blk, part_k)
+            # K36 --rd-sens: the RD distortion weight is the sensitivity-
+            # scaled RAW Gram diagonal (loss units) instead of the mean-
+            # normalized codebook weight; None => original (byte-identical).
+            masks, info = _rd_split_masks(
+                W[:, st:ed], (m1b, m2b, m3b),
+                (rd_w_blk if rd_w_blk is not None else col_w_blk), part_k)
         else:
             # K30 --bulk-frac: re-split the non-salient elements by |W|
             # quantile (element mmode only; None => masks untouched).
             masks = _resplit_bulk_frac(W[:, st:ed], (m1b, m2b, m3b))
             info = {}
     if RUN_STATE.get("merge_tail", False):
-        # masks are (bulk, tail, salient) — idx0/idx1/idx2. K27 probe 3:
+        # masks are (bulk, tail, salient) - idx0/idx1/idx2. K27 probe 3:
         # merge bulk+tail into partition 0, empty partition 1, keep salient
         # at partition 2. Disjoint cover is preserved (2 non-empty parts).
         m_bulk, m_tail, m_sal = masks
         masks = (m_bulk | m_tail, torch.zeros_like(m_tail), m_sal)
+    if os.environ.get("CRB_NO_SALIENT") == "1":
+        # ABLATION - drop the salient partition: fold salient columns into the
+        # tail (both K=4, 2-bit, so per-weight code width is unchanged), empty
+        # partition 2, drive the salient bitmap to zero. Isolates the salient-
+        # column special-casing. Runs AFTER the RD/bulk-frac split, which keeps
+        # the salient mask exactly, so the disjoint cover is preserved.
+        m_bulk, m_tail, m_sal = masks
+        masks = (m_bulk, m_tail | m_sal, torch.zeros_like(m_sal))
     return masks, info
 
 
@@ -758,8 +1395,8 @@ def _fit_group_codebooks(Wg, union_masks, rows, col_w=None, part_k=None):
             # codebook + zero reconstruction so downstream indexing is safe
             # (snap on an all-False mask already returns zeros).
             recons.append(torch.zeros_like(Wg))
-            levels_g.append(torch.zeros((rows, 4), device=Wg.device,
-                                        dtype=Wg.dtype))
+            levels_g.append(torch.zeros((rows, max(4, int(K_p))),
+                                        device=Wg.device, dtype=Wg.dtype))
             continue
         if weighted:
             assert col_w is not None, "cb_weight set but col_w not threaded"
@@ -772,7 +1409,7 @@ def _fit_group_codebooks(Wg, union_masks, rows, col_w=None, part_k=None):
                 bad = int((snap != rec).sum().item())
                 raise RuntimeError(
                     f"partition {p}: weighted snap-to-levels mismatch "
-                    f"({bad}) — snap replica broken")
+                    f"({bad}) - snap replica broken")
         else:
             with _GatherCapture() as cap:
                 rec = lloyd_max_quantize(Wg, union_masks[p], K=K_p, iters=20)
@@ -789,17 +1426,42 @@ def _fit_group_codebooks(Wg, union_masks, rows, col_w=None, part_k=None):
                 bad = int((snap != rec).sum().item())
                 raise RuntimeError(
                     f"partition {p}: snap-to-levels does not reproduce "
-                    f"lloyd_max_quantize reconstruction ({bad} mismatches) — "
+                    f"lloyd_max_quantize reconstruction ({bad} mismatches) - "
                     f"level capture or snap replica broken")
+        # ABLATION (CRB_UNIFORM_LEVELS=1): swap the fitted codebook for a
+        # uniform grid (identity when the env is unset). Re-derive rec so the
+        # stored reconstruction matches the swapped levels in every path.
+        lev = _maybe_uniform_levels(lev, Wg, union_masks[p])
         if fp8:
             # K27 probe 1: snap levels onto the fp8 grid and RE-DERIVE the
             # reconstruction for ALL blocks (incl. block 0) so decode ==
             # nearest-fp8-level everywhere and stays self-consistent.
             lev = _maybe_round_levels(lev)
             rec = _snap_to_levels(Wg, union_masks[p], lev)
+        elif os.environ.get("CRB_UNIFORM_LEVELS") == "1":
+            rec = _snap_to_levels(Wg, union_masks[p], lev)
         recons.append(rec)
         levels_g.append(lev)
     return recons, levels_g
+
+
+@torch.no_grad()
+def _acl_dp_levels(X, Wg, union_masks, wcol, prev, part_k):
+    """Lane CB-design (--cb-design acl-dp): per partition, the fp8-exact
+    globally optimal K-level codebook of the samples X (W_g at it 0, the loop
+    inputs at it >= 1) under weights wcol; rows without >= K admissible grid
+    values keep `prev`. Returns (levels, recons-on-W_g)."""
+    from acl_dp import dp_fp8
+    levs, recs = [], []
+    for p in range(3):
+        if int(union_masks[p].sum().item()) == 0:
+            levs.append(prev[p])
+        else:
+            levs.append(dp_fp8(X.to(torch.float32), union_masks[p],
+                               wcol.to(torch.float32), int(part_k[p]),
+                               prev[p].to(torch.float32)))
+        recs.append(_snap_to_levels(Wg, union_masks[p], levs[-1]))
+    return levs, recs
 
 
 @torch.no_grad()
@@ -863,6 +1525,29 @@ def refit_fasterquant(self, blocksize=128, percdamp=0.01, partition=3,
     # computed once from the damped Gram diagonal / the Cholesky sensitivity.
     # None when cb_weight == 'none' (default path untouched).
     col_w_full = _col_weights(H_diag_raw, Hinv)
+    # Lane CB-design phase 2 (--cb-design acl-dp): asymptotic closed-loop
+    # codebook design. Loop-loss weights 1/d_j^2 (d = diag of the upper
+    # Cholesky of H^-1): the exact per-column weights of GPTQ's output-error
+    # decomposition. None on the default (lloyd) path.
+    acl_dp = RUN_STATE.get("cb_design", "lloyd") == "acl-dp"
+    # --cb-design dp: fp8-exact DP replaces Lloyd+round at it 0 only (open-
+    # loop on W_g, h weights); the production refit is unchanged.
+    dp_it0 = acl_dp or RUN_STATE.get("cb_design", "lloyd") == "dp"
+    dinv2_full = (1.0 / Hinv.diagonal().to(torch.float32).pow(2)) if acl_dp else None
+    # K36 --rd-sens: loss-comparable RD distortion. rd_w_full[j] =
+    # s_layer * h_j^raw with h^raw the damped Gram diagonal (NOT mean-
+    # normalized) and s_layer = E||dL/dy||^2 / R from k36_layer_sens.py, so
+    # D = sum_ij rd_w_j (w-q)^2 estimates the LOSS increase and one lambda
+    # equalizes marginal loss per bit across layers. None (default) => the
+    # RD term keeps using col_w (byte-identical).
+    rd_w_full = None
+    if RUN_STATE.get("rd_sens"):
+        _g = getattr(self.layer, "global_name", None)
+        _ln = _g[len(MODEL_NAME):] if (_g and _g.startswith(MODEL_NAME)) else _g
+        if _ln not in RUN_STATE["rd_sens"]:
+            raise RuntimeError(f"--rd-sens: no sensitivity for layer {_ln}")
+        rd_w_full = (H_diag_raw.to(torch.float32).clamp(min=0)
+                     * float(RUN_STATE["rd_sens"][_ln]))
 
     # ---------------- group-refit main loop ---------------------------------
     C, R = self.columns, self.rows
@@ -887,6 +1572,37 @@ def refit_fasterquant(self, blocksize=128, percdamp=0.01, partition=3,
     # partition_k tuple whenever the map is absent or misses this sublayer).
     part_k = _layer_part_k(self)
 
+    # lane D' (--cb-gwin-rd): RD-chosen per-partition codebook windows.
+    gwin, win_lev, win_cb = None, {}, {}
+    self._cb_gwin = None
+    self._win_cb = win_cb
+    if RUN_STATE.get("cb_gwin_rd", False):
+        assert RUN_STATE.get("rd_split", None) is not None
+        pmasks = _provisional_masks(W, Hinv, self, orders, blocksize)
+        gwin, _ginfo = _choose_cb_windows(
+            W, pmasks, col_w_full, part_k, g_eff,
+            float(RUN_STATE["rd_split"]), int(RUN_STATE.get("rd_iters", 8)))
+        self._cb_gwin = {"bulk": gwin[0], "tail": gwin[1], "sal": g_eff,
+                         "rd": _ginfo}
+        print(f"  CBGWIN bulk g={gwin[0]} tail g={gwin[1]}", flush=True)
+
+    def _apply_windows(levels_g, recons, grp_st, Wg, union_masks):
+        """Override window partitions' levels with the frozen window fit
+        (fitted at the window start on the current W + provisional masks)."""
+        if gwin is None:
+            return levels_g, recons
+        for p in (0, 1):
+            if gwin[p] <= g_eff:
+                continue
+            if grp_st % gwin[p] == 0 and win_lev.get(p, (None, -1))[1] != grp_st:
+                lev = _fit_window_levels(W, pmasks[p], col_w_full,
+                                         int(part_k[p]), grp_st,
+                                         min(grp_st + gwin[p], C))
+                win_lev[p] = (lev, grp_st)
+            levels_g[p] = win_lev[p][0]
+            recons[p] = _snap_to_levels(Wg, union_masks[p], levels_g[p])
+        return levels_g, recons
+
     for grp_st in range(0, C, g_eff):
         grp_ed = min(grp_st + g_eff, C)
         n_groups += 1
@@ -897,14 +1613,28 @@ def refit_fasterquant(self, blocksize=128, percdamp=0.01, partition=3,
         #    always drive the GROUP CODEBOOK FIT; they also drive snapping
         #    and storage unless --fresh-masks recomputes them per block.
         blocks = []
-        for st in range(grp_st, grp_ed, blocksize):
+        part_k_g = part_k                # K39: per-group K (salient may vary)
+        if RUN_STATE.get("sal_rd", False):
+            # K39 --sal-rd: salient tier (columns + width) chosen by the
+            # group RD rule; bulk/tail border by the same --rd-split search.
+            blocks, _K_sal = _salrd_group_decision(
+                W, grp_st, grp_ed, Hinv, self, orders, blocksize,
+                col_w_full, rd_w_full, part_k)
+            part_k_g = (part_k[0], part_k[1], int(_K_sal))
+        for st in (range(grp_st, grp_ed, blocksize)
+                   if not RUN_STATE.get("sal_rd", False) else ()):
             ed = min(st + blocksize, grp_ed)
             bm, minfo = _compute_block_masks(
                 W, st, ed, Hinv, self, orders,
                 col_w_blk=(None if col_w_full is None
                            else col_w_full[st:ed]),
-                part_k=part_k)
+                part_k=part_k,
+                rd_w_blk=(None if rd_w_full is None
+                          else rd_w_full[st:ed]))
             blocks.append((st, ed, bm, minfo))
+        if RUN_STATE.get("rd_nosplit", False):
+            # lane H: group-level beta=0 decision (exact per-group rate).
+            blocks = _nosplit_group_decision(blocks, R, part_k)
 
         # -- group-start slice (FIXED across refit iterations) + union masks.
         Wg = W[:, grp_st:grp_ed].clone()
@@ -935,17 +1665,60 @@ def refit_fasterquant(self, blocksize=128, percdamp=0.01, partition=3,
                 #    mask (hdiag-weighted Lloyd on cb_weight != none). Bit-for-
                 #    bit the original fit at M=1.
                 recons, levels_g = _fit_group_codebooks(
-                    Wg, union_masks, R, col_w_g, part_k=part_k)
+                    Wg, union_masks, R, col_w_g, part_k=part_k_g)
+                if dp_it0:
+                    # it 0: fp8-exact DP on the group-start W_g, h weights
+                    # (Lloyd+round levels are the per-row fallback only).
+                    levels_g, recons = _acl_dp_levels(
+                        Wg, Wg, union_masks, col_w_g, levels_g, part_k_g)
+                levels_g, recons = _apply_windows(levels_g, recons, grp_st,
+                                                  Wg, union_masks)
+                if gwin is not None:
+                    # stash the window partitions' codebooks per group so the
+                    # dump stores them VERBATIM (tie survives unused levels).
+                    gi = grp_st // g_eff
+                    for p in (0, 1):
+                        if gwin[p] <= g_eff:
+                            continue
+                        lev = levels_g[p].to(torch.bfloat16)        # [R, K]
+                        lev = torch.where(lev == 0, torch.zeros_like(lev),
+                                          lev)                    # -0.0 -> +0.0
+                        if lev.shape[1] < 4:
+                            lev = torch.cat([lev, lev[:, -1:].expand(
+                                -1, 4 - lev.shape[1])], dim=1)
+                        if p not in win_cb:
+                            win_cb[p] = torch.zeros(R, C // g_eff, 4,
+                                                    dtype=torch.bfloat16,
+                                                    device=W.device)
+                        win_cb[p][:, gi, :] = lev
+                        if os.environ.get("CRB_GWIN_DEBUG") == "1":
+                            print(f"  GWINDBG grp {gi} p{p} it{it} lev[0]="
+                                  f"{lev[0].tolist()}", flush=True)
             else:
                 # -- RE-FIT levels: (col_w-weighted) mean of the group-start Wg
                 #    values grouped by the PREVIOUS sweep's GPTQ assignments.
-                levels_g = _refit_levels_from_assign(
-                    Wg, union_masks, assign_full, levels_g, col_w_g, part_k)
+                if acl_dp:
+                    # ACL step: fp8-exact DP on the PREVIOUS sweep's loop
+                    # inputs, loop-loss weights 1/d^2.
+                    levels_g, recons = _acl_dp_levels(
+                        wt_full, Wg, union_masks,
+                        dinv2_full[grp_st:grp_ed], levels_g, part_k_g)
+                else:
+                    levels_g = _refit_levels_from_assign(
+                        Wg, union_masks, assign_full, levels_g, col_w_g,
+                        part_k_g)
+                # window partitions stay frozen across refit iterations
+                levels_g, recons = _apply_windows(levels_g, recons, grp_st,
+                                                  Wg, union_masks)
 
             capture = (M_refit > 1)
             if capture:
                 assign_full = [torch.zeros((R, Gcols), dtype=torch.long,
                                            device=W.device) for _ in range(3)]
+            if acl_dp:
+                # loop inputs (feedback-modified weights) of THIS sweep
+                wt_full = torch.zeros((R, Gcols), dtype=torch.float32,
+                                      device=W.device)
 
             # -- process the k blocks exactly as the original legacy loop does.
             for bi, (col_st, col_ed, bmasks_fit, minfo_fit) in enumerate(
@@ -959,7 +1732,9 @@ def refit_fasterquant(self, blocksize=128, percdamp=0.01, partition=3,
                         W, col_st, col_ed, Hinv, self, orders,
                         col_w_blk=(None if col_w_full is None
                                    else col_w_full[col_st:col_ed]),
-                        part_k=part_k)
+                        part_k=part_k,
+                        rd_w_blk=(None if rd_w_full is None
+                                  else rd_w_full[col_st:col_ed]))
                 else:
                     # block 0's W is unchanged since the group start, so the
                     # fit masks ARE the block-time masks; likewise all blocks
@@ -978,7 +1753,7 @@ def refit_fasterquant(self, blocksize=128, percdamp=0.01, partition=3,
                 Hinv1 = Hinv[col_st:col_ed, col_st:col_ed]
 
                 if intra:
-                    # K28/K31 (DIRECTION B/B') — PROPER intra-block GPTQ
+                    # K28/K31 (DIRECTION B/B') - PROPER intra-block GPTQ
                     # feedback: quantize column-by-column, snapping each
                     # feedback-updated column to the FROZEN group codebook per
                     # its partition, then propagate the residual within THIS
@@ -1003,6 +1778,8 @@ def refit_fasterquant(self, blocksize=128, percdamp=0.01, partition=3,
                                     assign_full[j][:, gcol0 + i] = \
                                         asg_ji.squeeze(1)
                         Q1[:, i] = q
+                        if acl_dp:
+                            wt_full[:, gcol0 + i] = w
                         Losses1[:, i] = (w - q) ** 2 / d**2
                         err1 = (w - q) / d
                         Err1[:, i] = err1
@@ -1026,7 +1803,7 @@ def refit_fasterquant(self, blocksize=128, percdamp=0.01, partition=3,
                             for p in range(3)
                         ]
 
-                    # Column sweep — verbatim replica of bigptq.py:505-520
+                    # Column sweep - verbatim replica of bigptq.py:505-520
                     # (legacy path: W1 is never mutated inside the block).
                     for i in range(n_cols):
                         w = W1[:, i]
@@ -1045,6 +1822,22 @@ def refit_fasterquant(self, blocksize=128, percdamp=0.01, partition=3,
                 if final_it:            # accumulate GPTQ loss ONCE (final)
                     Losses += torch.sum(Losses1, 1) / 2
                 W[:, col_ed:] -= Err1.matmul(Hinv[col_st:col_ed, col_ed:])
+        if gwin is not None and os.environ.get("CRB_GWIN_DEBUG") == "1":
+            gi = grp_st // g_eff
+            for p in (0, 1):
+                if p not in win_cb:
+                    continue
+                vals = W[:, grp_st:grp_ed].to(torch.bfloat16)
+                lev = win_cb[p][:, gi, :]                          # [R, 4]
+                inl = (vals.unsqueeze(-1) == lev.unsqueeze(1)).any(-1)
+                badm = union_masks[p] & ~inl
+                nbad = int(badm.sum().item())
+                if nbad:
+                    r0, c0 = [int(v) for v in badm.nonzero()[0]]
+                    print(f"  GWINDBG VIOLATION grp {gi} p{p}: n={nbad} "
+                          f"row {r0} col {c0} val {float(vals[r0, c0])} "
+                          f"lev {lev[r0].tolist()} "
+                          f"levels_g {levels_g[p][r0].tolist()}", flush=True)
         del Wg
 
     # ---------------- K27 probe 2: optional global second-pass codebooks ----
@@ -1092,6 +1885,10 @@ def _post_layer(self, masks_cols, g_eff, n_groups, err_total, minfos=None):
     if st["t0"] is None:                # selftest mode: no gate/dump/manifest
         return
     W_layer = self.layer.weight.data
+    if getattr(self, "_win_cb", None):
+        # lane D': -0.0 -> +0.0 (value-preserving) so weights and the stored
+        # window codebooks agree bit-for-bit (the intra path forms 0+(-0.0)).
+        W_layer[W_layer == 0] = 0.0
     R, C = int(W_layer.shape[0]), int(W_layer.shape[1])
     gname = getattr(self.layer, "global_name", None)
     assert gname is not None and gname.startswith(MODEL_NAME), gname
@@ -1102,6 +1899,8 @@ def _post_layer(self, masks_cols, g_eff, n_groups, err_total, minfos=None):
            "mmode": st["mmode"], "fresh_masks": st["fresh_masks"]}
     if st.get("bulk_k_map"):
         rec["part_k"] = list(_layer_part_k(self))   # K30: effective per-layer K
+    if getattr(self, "_cb_gwin", None):
+        rec["cb_gwin"] = self._cb_gwin                # lane D' chosen windows
     if st["mmode"] == "column" and minfos:
         infos = [m for m in minfos if m]
         rec["col_guard_median"] = sum(1 for m in infos if m["guard"] == 1)
@@ -1110,6 +1909,21 @@ def _post_layer(self, masks_cols, g_eff, n_groups, err_total, minfos=None):
             sum(m["n_sal"] for m in infos) / max(1, len(infos)), 2)
         rec["col_n_tail_mean"] = round(
             sum(m["n_tail"] for m in infos) / max(1, len(infos)), 2)
+    if st["mmode"] == "colclass" and minfos:
+        # K34: per-layer width-class column counts + the per-column RD curves
+        # (D_j(K_p), float32 [C, 3], NaN on salient columns) so any lambda can
+        # be re-simulated offline; curves go to <dump_dir>/<layer>.rdcol.npz.
+        infos = [m for m in minfos if m and "cc_n" in m]
+        cc_n = [sum(m["cc_n"][p] for m in infos) for p in range(3)]
+        rec["cc_n"] = cc_n
+        rec["cc_frac"] = [round(n / max(1, sum(cc_n)), 5) for n in cc_n]
+        rec["cc_n_sal"] = sum(m["cc_n_sal"] for m in infos)
+        rec["cc_part_k"] = list(_layer_part_k(self))
+        if st["dump_dir"] and infos:
+            np.savez(os.path.join(st["dump_dir"], f"{layer_name}.rdcol.npz"),
+                     D=np.concatenate([m["cc_D"] for m in infos], axis=0),
+                     sal=np.concatenate([m["cc_sal"] for m in infos]),
+                     R=np.int64(R))
     if st.get("rd_split", None) is not None and minfos:
         hits = [m for m in minfos if m and "rd_beta" in m]
         rec["rd_guards"] = sum(1 for m in minfos if m and "rd_guard" in m)
@@ -1121,11 +1935,46 @@ def _post_layer(self, masks_cols, g_eff, n_groups, err_total, minfos=None):
             rec["rd_beta_hist"] = {
                 str(b): sum(1 for m in hits if m["rd_beta"] == b)
                 for b in sorted({m["rd_beta"] for m in hits})}
-            # full per-block RD curves — lets any λ be re-simulated offline
+            # full per-block RD curves - lets any λ be re-simulated offline
             rec["rd_blocks"] = [
                 {"beta": m["rd_beta"], "cands": m["rd_cands"],
                  "D": m["rd_D"], "R": m["rd_R"], "fracs": m["rd_fracs"]}
                 for m in hits]
+            if st.get("rd_nosplit", False):
+                # lane H: beta=0 curves + group flags (offline re-simulation)
+                for rb, m in zip(rec["rd_blocks"], hits):
+                    for k in ("ns_D0", "ns_R0", "ns_flag", "rd_beta_split",
+                              "ns_grp_cost_split", "ns_grp_cost0",
+                              "ns_grp_cbbits"):
+                        if k in m:
+                            rb[k] = m[k]
+                rec["ns_groups"] = sum(1 for m in minfos
+                                       if m and m.get("ns_flag") == 1
+                                       and "ns_grp_cost0" in m)
+                rec["ns_n_groups"] = sum(1 for m in minfos
+                                         if m and "ns_grp_cost0" in m)
+            ms = [m for m in hits if "ms_rounds" in m]
+            if ms:
+                rec["ms_n_blocks"] = len(ms)
+                rec["ms_rounds_mean"] = round(
+                    float(np.mean([m["ms_rounds"] for m in ms])), 3)
+                rec["ms_moved_frac_mean"] = round(
+                    float(np.mean([m["ms_moved_frac"] for m in ms])), 5)
+                rec["ms_phi_ratio_mean"] = round(float(np.mean(
+                    [m["ms_phiT"] / m["ms_phi0"] for m in ms
+                     if m["ms_phi0"] > 0])), 5)
+
+    if st.get("sal_rd", False) and minfos:
+        # K39: per-block salient decision (label, n_sal cols, group width,
+        # incumbent DOML n_sal) + per-group (K, D_sal, R_sal).
+        rec["sr_blocks"] = [[m.get("sr_lab"), m.get("sr_n"), m.get("sr_w"),
+                             m.get("sr_inc_n")] for m in minfos if m]
+        rec["sr_groups"] = [[m["sr_grp_K"], m["sr_grp_Dsal"],
+                             m["sr_grp_Rsal"]] for m in minfos
+                            if m and "sr_grp_K" in m]
+        rec["sr_cands"] = [m.get("sr_cands") for m in minfos if m]
+        _nsal = sum(m.get("sr_n", 0) for m in minfos if m)
+        rec["sr_sal_frac"] = round(_nsal / max(1, C), 5)
 
     gate_msg = ""
     if st["gate_dir"]:
@@ -1154,12 +2003,14 @@ def _post_layer(self, masks_cols, g_eff, n_groups, err_total, minfos=None):
         # derive_dpk also hard-validates the doc-02 §3 invariant (bit-exact
         # reconstruction) and <=4 distinct levels per (row, group, partition);
         # in column mmode additionally: column-wise m1/m2 + colmem decode-back.
+        _known = getattr(self, "_win_cb", None) or None   # lane D' (else None)
+        _cmode = "salrd" if st.get("sal_rd", False) else st["mmode"]
         tensors, stats = derive_dpk(W_layer, m1, m2, m3, B=B_BLOCK, g=g_eff,
-                                    mmode=st["mmode"])
+                                    mmode=_cmode, known_levels=_known)
         if st["dump_dir"]:
             meta = container_meta(stats["R"], stats["C"], stats["C_orig"],
                                   stats["NG"], layer_name, g=g_eff,
-                                  mmode=st["mmode"])
+                                  mmode=_cmode)
             mjson = json.dumps(meta)
             save_file(tensors,
                       os.path.join(st["dump_dir"],
@@ -1204,14 +2055,81 @@ def main_run(args):
     RUN_STATE["bulk_frac"] = args.bulk_frac
     RUN_STATE["rd_split"] = args.rd_split
     RUN_STATE["rd_iters"] = args.rd_iters
+    RUN_STATE["margin_split"] = args.margin_split
+    RUN_STATE["cb_gwin_rd"] = bool(args.cb_gwin_rd)
+    if args.cb_gwin_rd and args.rd_split is None:
+        raise SystemExit("--cb-gwin-rd requires --rd-split (shares its lambda)")
+    if args.margin_split and args.rd_split is None:
+        raise SystemExit("--margin-split requires --rd-split (it refines the "
+                         "RD-chosen border at fixed cardinality)")
+    RUN_STATE["rd_grid_hi"] = args.rd_grid_hi
+    RUN_STATE["rd_nosplit"] = bool(args.rd_nosplit)
+    if args.rd_nosplit:
+        if args.rd_split is None or args.mmode != "element":
+            raise SystemExit("--rd-nosplit requires --rd-split in element "
+                             "mmode")
+        if args.fresh_masks or args.margin_split or args.cb_gwin_rd \
+                or args.merge_tail or args.bulk_k_map:
+            raise SystemExit("--rd-nosplit is defined for the frozen group-"
+                             "start masks without --fresh-masks/--margin-"
+                             "split/--cb-gwin-rd/--merge-tail/--bulk-k-map")
+        if args.g in (None, "global") or int(args.g) % 128:
+            raise SystemExit("--rd-nosplit needs a numeric --g")
+    RUN_STATE["rd_sens"] = None
+    if args.rd_sens:
+        if args.rd_split is None:
+            raise SystemExit("--rd-sens requires --rd-split")
+        with open(args.rd_sens) as f:
+            _sj = json.load(f)
+        RUN_STATE["rd_sens"] = {k: float(v["s"]) for k, v in _sj["layers"].items()}
+        print(f"K36: rd-sens loaded from {args.rd_sens}: "
+              f"{len(RUN_STATE['rd_sens'])} layers", flush=True)
+    RUN_STATE["sal_rd"] = bool(args.sal_rd)
+    if args.sal_rd:
+        if args.rd_split is None or args.mmode != "element":
+            raise SystemExit("--sal-rd requires --rd-split in element mmode")
+        if args.fresh_masks or args.margin_split or args.cb_gwin_rd \
+                or args.merge_tail or args.bulk_k_map or args.rd_nosplit \
+                or args.bulk_frac is not None or args.two_pass != "none":
+            raise SystemExit("--sal-rd is defined for the frozen group-start "
+                             "masks without --fresh-masks/--margin-split/"
+                             "--cb-gwin-rd/--merge-tail/--bulk-k-map/"
+                             "--rd-nosplit/--bulk-frac/--two-pass")
+        if args.g in (None, "global") or int(args.g) not in (128, 256):
+            raise SystemExit("--sal-rd needs --g 128 or 256 (the group "
+                             "enumeration is a product over its blocks)")
+        if os.environ.get("CRB_NO_SALIENT") == "1":
+            raise SystemExit("--sal-rd and CRB_NO_SALIENT are exclusive")
     RUN_STATE["refit_iters"] = args.refit_iters
+    RUN_STATE["cb_design"] = args.cb_design
+    if args.cb_design in ("acl-dp", "dp"):
+        if not (args.intra_block_gptq and args.refit_iters == 2
+                and args.codebook_dtype == "float8_e4m3fn"
+                and args.cb_weight == "hdiag" and args.cb_gwin_rd is False
+                and args.two_pass == "none"):
+            raise SystemExit("--cb-design acl-dp is pre-registered for "
+                             "--intra-block-gptq --refit-iters 2 "
+                             "--codebook-dtype float8_e4m3fn --cb-weight "
+                             "hdiag (no --cb-gwin-rd / --two-pass)")
     if args.rd_split is not None:
         if args.bulk_frac is not None:
             raise SystemExit("--rd-split and --bulk-frac are mutually "
                              "exclusive (both re-split the bulk/tail border)")
-        if args.mmode != "element" or args.merge_tail:
-            raise SystemExit("--rd-split requires element mmode without "
-                             "--merge-tail")
+        if args.mmode not in ("element", "colclass") or args.merge_tail:
+            raise SystemExit("--rd-split requires element or colclass mmode "
+                             "without --merge-tail")
+    if args.mmode == "colclass":
+        # K34: the width-class rule IS the rd rule; lambda is mandatory and
+        # the three classes must have distinct, ascending level counts.
+        if args.rd_split is None:
+            raise SystemExit("--mmode colclass requires --rd-split <lambda>")
+        if args.bulk_frac is not None or args.fresh_masks or args.bulk_k_map:
+            raise SystemExit("--mmode colclass is incompatible with "
+                             "--bulk-frac / --fresh-masks / --bulk-k-map")
+        ks = (args.bulk_k, args.tail_k, args.salient_k)
+        if not (ks[0] < ks[1] < ks[2]) or ks[2] > 8:
+            raise SystemExit(f"--mmode colclass needs ascending class level "
+                             f"counts <= 8, got {ks}")
     if args.bulk_k_map:
         with open(args.bulk_k_map) as f:
             RUN_STATE["bulk_k_map"] = {str(k): int(v)
@@ -1240,7 +2158,7 @@ def main_run(args):
     def _watchdog():
         time.sleep(300)
         if RUN_STATE["n_refit_layers"] == 0:
-            print("K25REFIT FATAL: no layers after 300 s — patch dead; "
+            print("K25REFIT FATAL: no layers after 300 s - patch dead; "
                   "aborting.", file=sys.stderr, flush=True)
             os._exit(17)
 
@@ -1262,7 +2180,7 @@ def main_run(args):
         os.environ['CRB_AWQ_SCALE_OUT'] = os.path.join(
             args.dump_dir, 'awq_scales.safetensors')
     # AWQ v2: the o_proj/down_proj folds land entirely in the dumped quantized
-    # linears, so this file is a build-time ANALYSIS artifact only — no
+    # linears, so this file is a build-time ANALYSIS artifact only - no
     # restore/btune/atune path reads it (they key on awq_scales.safetensors).
     if args.dump_dir and os.environ.get('CRB_AWQ_V2') == '1':
         os.environ['CRB_AWQ_V2_SCALE_OUT'] = os.path.join(
@@ -1274,7 +2192,7 @@ def main_run(args):
     except SystemExit as e:
         if e.code not in (0, None):
             err = f"SystemExit({e.code})"
-    except Exception as e:  # noqa: BLE001 — recorded, then re-raised via exit
+    except Exception as e:  # noqa: BLE001 - recorded, then re-raised via exit
         import traceback
         err = repr(e)
         traceback.print_exc()
@@ -1288,6 +2206,13 @@ def main_run(args):
             "bulk_k_map": args.bulk_k_map,
             "rd_split": args.rd_split,
             "rd_iters": args.rd_iters,
+            "margin_split": args.margin_split,
+            "cb_gwin_rd": bool(args.cb_gwin_rd),
+            "rd_grid_hi": args.rd_grid_hi,
+            "cb_design": args.cb_design,
+            "rd_sens": args.rd_sens,
+            "rd_nosplit": bool(getattr(args, "rd_nosplit", False)),
+            "sal_rd": bool(getattr(args, "sal_rd", False)),
             "tag": tag,
             "gate_dir": args.gate_dir,
             "dump_dir": args.dump_dir,
@@ -1334,9 +2259,9 @@ def main_restore(args):
     # AWQ: suppress the LIVE activation-scaling hook in run.py (run.py:~1259
     # fires only when CRB_AWQ_ALPHA is set). On restore we re-apply the fold
     # from the SAVED per-layer scales exactly ONCE (below), so the live hook
-    # must NOT also fire — otherwise the norm would get divided by s twice.
+    # must NOT also fire - otherwise the norm would get divided by s twice.
     os.environ.pop('CRB_AWQ_ALPHA', None)
-    # AWQ v2: pop too (belt and braces — run.py's v2 hook also requires
+    # AWQ v2: pop too (belt and braces - run.py's v2 hook also requires
     # CRB_AWQ_ALPHA, popped above). The v2 folds live entirely inside the
     # dumped quantized linears, so restore applies NO v2 fold whatsoever;
     # awq_v2_scales.safetensors is analysis-only and is never loaded here.
@@ -1350,7 +2275,7 @@ def main_restore(args):
           flush=True)
     n_osf = len(glob.glob(os.path.join(dump_dir, "*.osf.safetensors")))
     if n_osf:
-        print(f"K33RESTORE: dump carries {n_osf} G5 osf scale planes — wq "
+        print(f"K33RESTORE: dump carries {n_osf} G5 osf scale planes - wq "
               f"files are the composite scaled weights, so this restore is "
               f"bit-exact as-is; the honest-bpw gate (k29) prices the "
               f"planes.", flush=True)
@@ -1358,7 +2283,7 @@ def main_restore(args):
     if args.model and man_model and args.model != man_model:
         raise SystemExit(
             f"K33RESTORE FATAL: --model {args.model} != dump manifest model "
-            f"{man_model} — refusing to mix models")
+            f"{man_model} - refusing to mix models")
     set_model(args.model or man_model or DEFAULT_MODEL)
     print(f"K33RESTORE: model = {MODEL_NAME} (manifest={man_model}, "
           f"--model={args.model})", flush=True)
@@ -1368,7 +2293,7 @@ def main_restore(args):
                          f"{EXPECTED_SUBLAYERS} expected sublayers")
     if n_osf not in (0, EXPECTED_SUBLAYERS):
         raise SystemExit(f"K33RESTORE FATAL: {n_osf} osf files != 0 or "
-                         f"{EXPECTED_SUBLAYERS} — partial G5 osf dump")
+                         f"{EXPECTED_SUBLAYERS} - partial G5 osf dump")
     os.chdir(REPO)
 
     # AWQ: if this dump was built with the activation-scaling transform it carries
@@ -1392,7 +2317,7 @@ def main_restore(args):
         if method != "doml":
             raise RuntimeError(
                 f"K33RESTORE: expected a doml sublayer, got method={method} "
-                f"— restore mode only supports the standard doml run")
+                f"- restore mode only supports the standard doml run")
         gname = getattr(self.layer, "global_name", None)
         assert gname is not None and gname.startswith(MODEL_NAME), gname
         layer_name = gname[len(MODEL_NAME):]
@@ -1408,6 +2333,18 @@ def main_restore(args):
                 f"{wq.dtype}{tuple(wq.shape)}, layer weight is "
                 f"{W.dtype}{tuple(W.shape)}")
         self.layer.weight.data = wq.to(W.device)
+        # lane F: optional per-row bias stream (<layer>.bias.safetensors,
+        # bf16 [R]); counted by k29. Absent => unchanged.
+        b_path = os.path.join(dump_dir, f"{layer_name}.bias.safetensors")
+        if os.path.exists(b_path):
+            with safe_open(b_path, framework="pt", device="cpu") as f:
+                bvec = f.get_tensor("bias")
+            assert bvec.dtype == torch.bfloat16 and \
+                tuple(bvec.shape) == (wq.shape[0],), (layer_name, bvec.shape)
+            assert self.layer.bias is None, layer_name
+            self.layer.bias = nn.Parameter(
+                bvec.to(device=W.device, dtype=W.dtype), requires_grad=False)
+            state["n_bias"] = state.get("n_bias", 0) + 1
         self.H = None                      # parity with original's `del self.H`
         state["n"] += 1
         print(f"K33RESTORE[{state['n']:3d}] {layer_name} "
@@ -1432,14 +2369,22 @@ def main_restore(args):
     def _guarded_eval(*a, **kw):
         if state["n"] != EXPECTED_SUBLAYERS:
             print(f"K33RESTORE FATAL: eval reached with only {state['n']}/"
-                  f"{EXPECTED_SUBLAYERS} sublayers restored — aborting "
+                  f"{EXPECTED_SUBLAYERS} sublayers restored - aborting "
                   f"before any PPL is computed.", file=sys.stderr, flush=True)
             os._exit(3)
         print(f"K33RESTORE: all {state['n']}/{EXPECTED_SUBLAYERS} sublayers "
-              f"restored — proceeding to the standard eval.", flush=True)
+              f"restored - proceeding to the standard eval.", flush=True)
+        if state.get("n_bias"):
+            if state["n_bias"] != EXPECTED_SUBLAYERS:
+                print(f"K33RESTORE FATAL: bias stream on {state['n_bias']}/"
+                      f"{EXPECTED_SUBLAYERS} sublayers", file=sys.stderr,
+                      flush=True)
+                os._exit(3)
+            print(f"K33RESTORE: lane-F bias stream applied on "
+                  f"{state['n_bias']} sublayers.", flush=True)
         # AWQ: the restored linears are Quant(W.diag(s)); the RMSNorm weights
         # were reloaded pristine (g). Fold g <- g/s ONCE, here, on the fully
-        # assembled model (a[0]) — NORM-ONLY (linears already correct). Guarded
+        # assembled model (a[0]) - NORM-ONLY (linears already correct). Guarded
         # so a plain dump (no saved scales) is untouched, and the one-shot flag
         # + the CRB_AWQ_ALPHA pop above guarantee the fold happens exactly once.
         if _awq_scales is not None and not _awq_fold["done"]:
@@ -1467,7 +2412,7 @@ def main_restore(args):
     def _watchdog():
         time.sleep(300)
         if state["n"] == 0:
-            print("K33RESTORE FATAL: no restores after 300 s — patch dead; "
+            print("K33RESTORE FATAL: no restores after 300 s - patch dead; "
                   "aborting.", file=sys.stderr, flush=True)
             os._exit(17)
 
@@ -1484,6 +2429,8 @@ def main_restore(args):
         sys.argv.append("--eval_mmlu")
     if args.eval_hellaswag:
         sys.argv.append("--eval_hellaswag")
+    if args.eval_tasks:
+        sys.argv += ["--eval_tasks", args.eval_tasks]
     print("K33RESTORE: launching run.py:", sys.argv, flush=True)
     err = None
     try:
@@ -1491,7 +2438,7 @@ def main_restore(args):
     except SystemExit as e:
         if e.code not in (0, None):
             err = f"SystemExit({e.code})"
-    except Exception as e:  # noqa: BLE001 — recorded, then re-raised via exit
+    except Exception as e:  # noqa: BLE001 - recorded, then re-raised via exit
         import traceback
         err = repr(e)
         traceback.print_exc()
@@ -1945,6 +2892,131 @@ def main_selftest():
     RUN_STATE["partition_k"] = (4, 4, 4)
     RUN_STATE["g"] = None
 
+    # ------------------------------------------------------------------
+    # (j) lane H --rd-nosplit: beta=0 group candidate
+    # ------------------------------------------------------------------
+    RUN_STATE["g"] = 256
+    RUN_STATE["partition_k"] = (2, 4, 4)
+    RUN_STATE["cb_weight"] = "hdiag"
+    lam_j = 1e-3
+    ns_out = {}
+    for tag_j, (ns, force) in {"off": (False, None), "never": (True, False),
+                               "always": (True, True),
+                               "rule": (True, None)}.items():
+        RUN_STATE["rd_split"] = lam_j
+        RUN_STATE["rd_nosplit"] = ns
+        RUN_STATE["_ns_force"] = force
+        lin_j, br_j = _build_braq(W0, X, device)
+        _run_captured(br_j)
+        ns_out[tag_j] = (lin_j.weight.data.detach().clone(),
+                         [m.clone() for m in cap_masks["m"]],
+                         cap_masks["minfos"])
+    RUN_STATE["rd_nosplit"] = False
+    RUN_STATE["_ns_force"] = None
+    # (j1) never-flag == nosplit off, bitwise (the extra beta=0 scoring has
+    # no side effect on the split path).
+    assert torch.equal(ns_out["never"][0].view(torch.int16),
+                       ns_out["off"][0].view(torch.int16)), \
+        "selftest (j1): nosplit(never) != nosplit off"
+    print("selftest (j1): rd-nosplit with flags forced off == off BITWISE  "
+          "PASS")
+    # (j2) always-flag: bulk empty everywhere, m plane = 1 on every non-
+    # salient column, DPK round-trip bitwise, bulk cb all-zero.
+    Wq_j, m_j, _ = ns_out["always"]
+    assert not bool(m_j[0].any()), "selftest (j2): bulk not empty"
+    tensors_j, stats_j = derive_dpk(Wq_j, m_j[0], m_j[1], m_j[2], B=128,
+                                    g=256)
+    meta_j = container_meta(stats_j["R"], stats_j["C"], stats_j["C_orig"],
+                            stats_j["NG"], "selftest-ns", g=256)
+    W2j = dpk_unpack.unpack(tensors_j, meta_j)
+    assert torch.equal(W2j[:, :C].contiguous().view(torch.int16).to(device),
+                       Wq_j.contiguous().view(torch.int16)), \
+        "selftest (j2): nosplit DPK round-trip NOT bitwise"
+    mpl = dpk_unpack.expand_plane(tensors_j["m"], stats_j["C"])
+    spl = dpk_unpack.expand_plane(tensors_j["s"].unsqueeze(0),
+                                  stats_j["C"])[0]
+    assert bool(mpl[:, ~spl].all()), "selftest (j2): m not all-1 off-salient"
+    assert not bool(tensors_j["cb"][:, :, 0, :].to(torch.float32).any()), \
+        "selftest (j2): bulk codebook not all-zero"
+    print(f"selftest (j2): rd-nosplit forced: empty bulk, m==1 off-salient, "
+          f"bulk cb==0, DPK round-trip BITWISE  PASS")
+    # (j3) the rule picks argmin of its recorded group costs.
+    n_flag = 0
+    for m in ns_out["rule"][2]:
+        if m and "ns_grp_cost0" in m:
+            want = int(m["ns_grp_cost0"] < m["ns_grp_cost_split"])
+            assert m["ns_flag"] == want, "selftest (j3): flag != argmin"
+            n_flag += m["ns_flag"]
+    print(f"selftest (j3): rd-nosplit rule = argmin of group costs "
+          f"({n_flag} flagged groups)  PASS")
+    RUN_STATE["rd_split"] = None
+    RUN_STATE["partition_k"] = (4, 4, 4)
+    RUN_STATE["g"] = None
+
+    # ------------------------------------------------------------------
+    # (k) K39 lane I --sal-rd: RD-chosen salient tier
+    # ------------------------------------------------------------------
+    RUN_STATE["g"] = 256
+    RUN_STATE["partition_k"] = (2, 4, 4)
+    RUN_STATE["cb_weight"] = "hdiag"
+    sr = {}
+    for tag_k, lam_k in (("lam0", 0.0), ("mid", 3e-4), ("inf", 1e12)):
+        RUN_STATE["rd_split"] = lam_k
+        RUN_STATE["sal_rd"] = True
+        lin_k, br_k = _build_braq(W0, X, device)
+        _run_captured(br_k)
+        sr[tag_k] = (lin_k.weight.data.detach().clone(),
+                     [m.clone() for m in cap_masks["m"]],
+                     cap_masks["minfos"])
+    RUN_STATE["sal_rd"] = False
+    for tag_k, (Wq_k, m_k, mi_k) in sr.items():
+        # (k1) salrd container: <= 4 levels bulk/tail, <= 16 salient,
+        # DPK round-trip (incl. file + load_container validation) bitwise.
+        tensors_k, stats_k = derive_dpk(Wq_k, m_k[0], m_k[1], m_k[2],
+                                        B=128, g=256, mmode="salrd")
+        assert set(tensors_k) == {"b0", "b1", "b2", "b3", "m", "s", "cb"}
+        meta_k = container_meta(stats_k["R"], stats_k["C"],
+                                stats_k["C_orig"], stats_k["NG"],
+                                "selftest-sr", g=256, mmode="salrd")
+        W2k = dpk_unpack.unpack(tensors_k, meta_k)
+        assert torch.equal(
+            W2k[:, :C].contiguous().view(torch.int16).to(device),
+            Wq_k.contiguous().view(torch.int16)), \
+            f"selftest (k1/{tag_k}): salrd DPK round-trip NOT bitwise"
+        with tempfile.TemporaryDirectory() as td:
+            pk = os.path.join(td, "selftest-sr.dpk.safetensors")
+            save_file(tensors_k, pk, metadata={"meta": json.dumps(meta_k)})
+            t2k, meta2k = dpk_unpack.load_container(pk)
+            assert torch.equal(dpk_unpack.unpack(t2k, meta2k).view(
+                torch.int16), W2k.cpu().view(torch.int16))
+        # (k2) recorded decision consistent with the stored container: per
+        # group the max distinct salient levels <= 2^w; n_sal matches s.
+        infos = [m for m in mi_k if m]
+        ws = [m["sr_w"] for m in infos]
+        ns_ = [m["sr_n"] for m in infos]
+        assert sum(ns_) == stats_k["n_sal_cols"], (sum(ns_), stats_k)
+        cbk = tensors_k["cb"].to(torch.bfloat16).view(torch.int16)
+        dist = 1 + (cbk[..., 1:] != cbk[..., :-1]).to(torch.int64).sum(-1)
+        for gi in range(stats_k["NG"]):
+            w_g = ws[2 * gi]
+            if ns_[2 * gi] + ns_[2 * gi + 1]:
+                assert int(dist[:, gi, 2].max()) <= 2 ** w_g, \
+                    f"selftest (k2/{tag_k}): group {gi} > 2^{w_g} levels"
+        print(f"selftest (k1/k2/{tag_k}): sal-rd n_sal/blk={ns_} w={ws} "
+              f"salrd DPK round-trip BITWISE  PASS")
+    # (k3) lambda -> inf: rate-minimal => no salient tier anywhere.
+    assert all(m["sr_n"] == 0 for m in sr["inf"][2] if m), \
+        "selftest (k3): lambda=1e12 kept a salient tier"
+    # (k4) lambda = 0: distortion-minimal => a salient tier everywhere,
+    # and it is not the narrowest option on every group.
+    assert all(m["sr_n"] > 0 for m in sr["lam0"][2] if m), \
+        "selftest (k4): lambda=0 dropped a salient tier"
+    print("selftest (k3/k4): lambda=inf -> no salient tier; lambda=0 -> "
+          "salient tier on every block  PASS")
+    RUN_STATE["rd_split"] = None
+    RUN_STATE["partition_k"] = (4, 4, 4)
+    RUN_STATE["g"] = None
+
     print("SELFTEST PASS")
 
 
@@ -1953,7 +3025,7 @@ if __name__ == "__main__":
     ap.add_argument("--run", action="store_true")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--model", default=None,
-                    help="HF model name (default Qwen/Qwen3-0.6B — the "
+                    help="HF model name (default Qwen/Qwen3-0.6B - the "
                          "pre-flag behavior). In --restore-dpk mode the "
                          "default is the dump manifest's recorded model; an "
                          "explicit --model that contradicts the manifest is "
@@ -1968,18 +3040,21 @@ if __name__ == "__main__":
     ap.add_argument("--stats-only", action="store_true",
                     help="run derive_dpk per layer for measured packed bpw + "
                          "invariant validation, without writing dump files")
-    ap.add_argument("--mmode", choices=("element", "column"),
+    ap.add_argument("--mmode", choices=("element", "column", "colclass"),
                     default="element",
                     help="membership mode: element (m plane, original DOML "
-                         "element-wise bulk/tail) or column (K2.6 E1 "
-                         "column-wise bulk/tail + colmem stream)")
+                         "element-wise bulk/tail), column (K2.6 E1 "
+                         "column-wise bulk/tail + colmem stream), or "
+                         "colclass (K34: per-column width classes K=(bulk-k,"
+                         "tail-k,salient-k) chosen by the --rd-split rule; "
+                         "colmem stream + 3 code planes + 8-slot codebooks)")
     ap.add_argument("--fresh-masks", action="store_true",
                     help="K2.6 E2: recompute snap/storage masks at block "
                          "time on the feedback-updated W (original DOML "
                          "timing); codebook fit stays at group start")
     ap.add_argument("--tag", default=None,
                     help="run tag for manifest/log naming (default g<g>)")
-    # K27 quality probes — all OFF by default (default path byte-identical).
+    # K27 quality probes - all OFF by default (default path byte-identical).
     ap.add_argument("--codebook-dtype",
                     choices=("bf16", "float8_e4m3fn", "float8_e5m2"),
                     default="bf16",
@@ -2015,6 +3090,16 @@ if __name__ == "__main__":
                          "feedback (column-by-column re-snap to the frozen "
                          "group codebook + residual propagation within the "
                          "block). Default off = original inter-block-only path")
+    ap.add_argument("--cb-design", choices=("lloyd", "acl-dp", "dp"),
+                    default="lloyd",
+                    help="Lane CB-design: codebook design. lloyd (default, "
+                         "byte-identical) | acl-dp = asymptotic closed-loop "
+                         "design with fp8-exact DP (it 0: DP on W_g, h "
+                         "weights; it>=1: DP on the previous sweep's loop "
+                         "inputs, 1/d^2 weights) | dp = it-0 DP on W_g only, "
+                         "production refit unchanged. Requires --intra-block-gptq "
+                         "--refit-iters 2 --codebook-dtype float8_e4m3fn "
+                         "--cb-weight hdiag.")
     ap.add_argument("--refit-iters", type=int, default=1,
                     help="K31 (DIRECTION B'): number of OUTER joint "
                          "codebook<->GPTQ iterations per group. 1 = current "
@@ -2052,6 +3137,55 @@ if __name__ == "__main__":
                          "λ=0 = distortion-optimal. Default None = original "
                          "split (byte-identical). Mutually exclusive with "
                          "--bulk-frac; element mmode only.")
+    ap.add_argument("--rd-grid-hi", type=float, default=0.85,
+                    help="K35: upper end of the --rd-split beta candidate "
+                         "grid (0.40, 0.45, ... <= hi, plus hi). Default "
+                         "0.85 = the original grid (byte-identical).")
+    ap.add_argument("--rd-nosplit", action="store_true",
+                    help="lane H: add beta=0 ('no bulk in this unit') as an "
+                         "RD candidate, decided per --g column GROUP (all "
+                         "rows, every 128-col block of the group): cost "
+                         "D(0)+lam*n_ns*bits(K_tail) (no membership, no bulk "
+                         "codebook) vs the blocks' RD-chosen splits + "
+                         "lam*8*K_bulk*R bulk-codebook bits. k29 --nosplit "
+                         "charges a 1-bit flag per group and omits the "
+                         "flagged groups' membership + bulk codebooks. "
+                         "Default off = byte-identical.")
+    ap.add_argument("--cb-gwin-rd", action="store_true",
+                    help="lane D': per layer, the RD rule (same lambda as "
+                         "--rd-split) picks the bulk codebook window in "
+                         "{g, 2g, row} and the tail window in {g, 2g} by "
+                         "argmin D(g)+lambda*8K_p*R*C/g; the window's levels "
+                         "are fit once and frozen, so the stored cb carries "
+                         "tied duplicates that k29 verifies and charges as "
+                         "8K_p/g_p. Default off = byte-identical.")
+    ap.add_argument("--margin-split", type=int, default=None,
+                    help="lane C: after the --rd-split border pick, run T "
+                         "rounds of exact margin-rule tier reassignment "
+                         "(Theorem 3.3: tail = top-n_t of h_j[(w-c_b)^2-"
+                         "(w-c_t)^2] against per-row proxy codebooks) "
+                         "alternated with warm-started codebook refits, at "
+                         "the RD-chosen bulk count per block (code bits "
+                         "unchanged; membership entropy re-measured by k29). "
+                         "SDOML precedent T=20. Default None = byte-identical.")
+    ap.add_argument("--rd-sens", default=None,
+                    help="K36: JSON from k36_layer_sens.py. The --rd-split "
+                         "distortion becomes s_layer * sum_j h_j^raw (w-q)^2 "
+                         "(raw damped Gram diagonal, loss-comparable across "
+                         "layers). Default None = original RD weighting "
+                         "(byte-identical).")
+    ap.add_argument("--sal-rd", action="store_true",
+                    help="K39 lane I: make the salient-column tier an RD "
+                         "decision under the --rd-split lambda and the same "
+                         "(--rd-sens) distortion: per 128-col block the "
+                         "salient set is chosen from {none, top-k by Fisher "
+                         "column energy h_j*|W_j|^2 for k in 4,8,16,32, the "
+                         "incumbent DOML set}, per group the salient width "
+                         "from {2,3,4} bits (K=4/8/16 Lloyd levels), rate = "
+                         "codes + K fp8 codebook levels/row + 2-bit width "
+                         "code. Emits 'salrd' containers (16-slot cb, code "
+                         "planes b0..b3); k29 charges per-group width. "
+                         "Default off = byte-identical.")
     ap.add_argument("--rd-iters", type=int, default=8,
                     help="K32: Lloyd iterations for the --rd-split SEARCH "
                          "proxy fits (final codebook fit is unchanged at 20). "
@@ -2081,6 +3215,9 @@ if __name__ == "__main__":
     ap.add_argument("--eval-hellaswag", action="store_true",
                     help="restore mode only: pass --eval_hellaswag through "
                          "to run.py. Default off.")
+    ap.add_argument("--eval-tasks", default=None,
+                    help="restore mode only: pass --eval_tasks <list> through "
+                         "to run.py (eval_ext.py extended tasks). Default off.")
     args = ap.parse_args()
     if args.restore_dpk:
         if not args.run:

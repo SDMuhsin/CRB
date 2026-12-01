@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================================
-# Qwen3-0.6B — higher-bit (3/4/5-bit) PTQ fan-out benchmark suite (Nibi)
+# Qwen3-0.6B - higher-bit (3/4/5-bit) PTQ fan-out benchmark suite (Nibi)
 # ============================================================================
 #
 # Sister script to run_qwen_benchmark.sh. Dispatches one sbatch job per
@@ -23,7 +23,7 @@
 #
 # Walltimes are padded ~50% over the 2-bit reference budgets in the legacy
 # script. Codebook-fitting steps (Lloyd-Max iter, weighted k-means, LNQ
-# C-update) scale linearly in K but are not the dominant cost — Fisher
+# C-update) scale linearly in K but are not the dominant cost - Fisher
 # computation (LNQ) and PAR optimization (TesseraQ) are bit-independent.
 # All walltimes are nudged off Alliance b1..b5 tier boundaries.
 #
@@ -68,12 +68,12 @@ MODEL_SHORT="qwen3_06b"
 DATASET="wikitext2"
 SEED=0
 
-# Separate CSV — keeps the higher-bit fan-out rows out of the legacy 2-bit
+# Separate CSV - keeps the higher-bit fan-out rows out of the legacy 2-bit
 # benchmark matrix so paper-table dedupe is not affected.
 CSV_NAME="${MODEL_SHORT}_higher_bits_benchmark.csv"
 CSV_ABS="$(pwd)/results/$CSV_NAME"
 
-# Nibi GRES strings (full long-form MIG names — short forms rejected).
+# Nibi GRES strings (full long-form MIG names - short forms rejected).
 GPU_SMALL="--gres=gpu:nvidia_h100_80gb_hbm3_1g.10gb:1"
 GPU_MEDIUM="--gres=gpu:nvidia_h100_80gb_hbm3_2g.20gb:1"
 GPU_LARGE="--gres=gpu:nvidia_h100_80gb_hbm3_3g.40gb:1"
@@ -131,7 +131,7 @@ get_job_resources() {
             # Same as 2-bit tesseraq paper-exact: AWQ init grid search
             # + PAR optimization with FP32 promotion + Adam state. Bit
             # width affects the quantizer's quantize() arithmetic but not
-            # the AWQ grid size or per-iter forward cost — wall is roughly
+            # the AWQ grid size or per-iter forward cost - wall is roughly
             # bit-independent. Keep the Phase-16 96 GB host RAM budget.
             gpu_resource="$GPU_MEDIUM"
             cpus=8
@@ -140,7 +140,7 @@ get_job_resources() {
         leanquant-nu-*bit)
             # Per-row weighted k-means scales O(K). At K=32 (5-bit) the
             # k-means call is ~8× slower than at K=4 but is a small fraction
-            # of total wall — GPU Lloyd's iters still finish in seconds.
+            # of total wall - GPU Lloyd's iters still finish in seconds.
             gpu_resource="$GPU_SMALL"
             cpus=4
             mem="24G"
@@ -166,10 +166,10 @@ get_time_limit() {
     # codebook-fitting steps. Alliance Nibi tiers: b1≤3h, b2≤12h, b3≤24h,
     # b4≤72h, b5≤168h. Walltimes are nudged off boundary values.
     case $1 in
-        doml-*bit)         echo "06:00:00" ;;  # b2 — 2-bit DOML budget was 4h, +50% for K-scaling
-        tesseraq-*bit)     echo "18:00:00" ;;  # b3 — 2-bit was 14h; AWQ+PAR roughly bit-independent
-        lnq-*bit)          echo "12:30:00" ;;  # b3 — 2-bit was 8h; Fisher dominates, P/C-update O(K)
-        leanquant-nu-*bit) echo "06:00:00" ;;  # b2 — 2-bit was 4h; per-row k-means O(K)
+        doml-*bit)         echo "06:00:00" ;;  # b2 - 2-bit DOML budget was 4h, +50% for K-scaling
+        tesseraq-*bit)     echo "18:00:00" ;;  # b3 - 2-bit was 14h; AWQ+PAR roughly bit-independent
+        lnq-*bit)          echo "12:30:00" ;;  # b3 - 2-bit was 8h; Fisher dominates, P/C-update O(K)
+        leanquant-nu-*bit) echo "06:00:00" ;;  # b2 - 2-bit was 4h; per-row k-means O(K)
         *)                 echo "06:00:00" ;;
     esac
 }
@@ -366,11 +366,11 @@ echo "Python:             \$(which python)"
 python --version
 echo "CUDA_VISIBLE_DEVICES=\$CUDA_VISIBLE_DEVICES"
 python -c "from transformers.models.qwen3 import Qwen3ForCausalLM; import transformers; print('transformers', transformers.__version__)" || {
-    echo "FATAL: Qwen3ForCausalLM not importable — transformers is too old (<4.51)."
+    echo "FATAL: Qwen3ForCausalLM not importable - transformers is too old (<4.51)."
     exit 1
 }
 ls -d "\$BILLM_DOWNLOADS_DIR"/models--*Qwen3* 2>/dev/null || {
-    echo "FATAL: no Qwen3 snapshot under \$BILLM_DOWNLOADS_DIR — run ./sbatch/download_cache.sh first."
+    echo "FATAL: no Qwen3 snapshot under \$BILLM_DOWNLOADS_DIR - run ./sbatch/download_cache.sh first."
     exit 1
 }
 for _refs in "\$BILLM_DOWNLOADS_DIR"/models--*Qwen3*/refs/main; do

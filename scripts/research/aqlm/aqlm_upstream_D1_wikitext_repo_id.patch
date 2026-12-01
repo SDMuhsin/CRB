@@ -1,0 +1,22 @@
+diff --git a/src/datautils.py b/src/datautils.py
+index aa8c56f..0c76033 100644
+--- a/src/datautils.py
++++ b/src/datautils.py
+@@ -42,7 +42,7 @@ def get_red_pajama(nsamples, seqlen, tokenizer, eval_mode=False):
+ 
+ def get_wikitext2(nsamples, seqlen, tokenizer, eval_mode=False):
+     if not eval_mode:
+-        traindata = load_dataset("wikitext", "wikitext-2-raw-v1", split="train")
++        traindata = load_dataset("Salesforce/wikitext", "wikitext-2-raw-v1", split="train")
+         trainenc = tokenizer("\n\n".join(traindata["text"]), return_tensors="pt")
+         trainloader = []
+         for _ in range(nsamples):
+@@ -52,7 +52,7 @@ def get_wikitext2(nsamples, seqlen, tokenizer, eval_mode=False):
+             trainloader.append(inp)
+         return trainloader
+     else:
+-        testdata = load_dataset("wikitext", "wikitext-2-raw-v1", split="test")
++        testdata = load_dataset("Salesforce/wikitext", "wikitext-2-raw-v1", split="test")
+         testenc = tokenizer("\n\n".join(testdata["text"]), return_tensors="pt")
+         return testenc
+ 

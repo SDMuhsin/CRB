@@ -1,29 +1,23 @@
+"""AQLM / AQLM+PV-tuning baseline runner (eval side) - restores checkpoints written by the UPSTREAM code.
+
+Quantization itself is done by upstream AQLM main.py via src/aqlm_main_crb.py (AQLM column) and by
+upstream finetune.py via src/pv_finetune_crb.py (PV column); see scripts/research/aqlm/README.md.
+This runner (mirrors src/run_vptq.py / run_tesseraq.py --load_quantized):
+  load FP model with the CRB loader (run_tesseraq.get_model, incl. the Gemma-3 fix)
+  -> restore the upstream checkpoint:
+       --aqlm_dir D : upstream main.py --save dir: D/<i>.pth (pickled decoder layer with upstream
+                      QuantizedLinear modules, block-finetuned norms) + D/not_quantized_weights.pt
+       --pv_dir P   : upstream finetune.py --save dir: P/best_model/<name>.pth (QuantizedWeight per
+                      linear) + P/best_model/non_quantized_state_dict.pth (all other tuned params)
+  -> every quantized linear gets W = upstream QuantizedWeight() (codes x codebooks x scales, as
+     upstream inference computes it), cast to the model dtype; all non-quantized tensors the
+     upstream procedure trained (norms, and for PV embeddings/lm_head) are copied in
+  -> honest bpw from the stored QuantizedWeight tensors -> evaluate_and_log_all (--full_eval,
+     --eval_tasks, per-item recorder via CRB_PER_ITEM_OUT) exactly as the TQ/VPTQ runners.
 """
-AQLM: Additive Quantization of Language Models (ICML 2024)
-Standalone runner for apples-to-apples comparison with DOML
-
-Based on: https://github.com/Vahe1994/AQLM
-Paper: https://arxiv.org/abs/2401.06118
-
-Core algorithm:
-  1. Capture input activations for each transformer layer (calibration data)
-  2. Compute Hessian (XTX = X^T @ X) for each linear sublayer
-  3. Initialize codebooks via residual k-means on weight groups
-  4. Alternate: Adam optimize codebooks → beam search update codes
-  5. Layer-wise finetuning to minimize output MSE
-  6. Replace nn.Linear with QuantizedLinear (on-the-fly dequant during inference)
-
-AQLM uses additive vector quantization: weights are grouped into 8D vectors,
-each vector is encoded by an index into a learned codebook of 2^16 entries.
-With 1 codebook × 16 bits per 8 weights = 2 bits per weight.
-
-Usage:
-    source env/bin/activate
-    python3 -u src/run_aqlm.py Qwen/Qwen3-0.6B wikitext2 --device cuda:0 --seed 0
-"""
-
 import argparse
-import gc
+import glob
+import json
 import os
 import sys
 import time
@@ -31,517 +25,224 @@ import time
 import torch
 import torch.nn as nn
 
-# Add project root to path for our imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+AQLM_SRC = os.environ.get("CRB_AQLM_SRC", "/path/to/scratch/baselines2/temp/AQLM")
+sys.path.insert(0, AQLM_SRC)
 
-# Add AQLM source to path
-AQLM_SOURCE = "/tmp/aqlm_source"
-assert os.path.isdir(AQLM_SOURCE), (
-    f"AQLM source not found at {AQLM_SOURCE}. "
-    f"Clone it first: git clone https://github.com/Vahe1994/AQLM {AQLM_SOURCE}"
-)
-sys.path.insert(0, AQLM_SOURCE)
-
-from datautils import get_tokenizer, set_seed
+from datautils import set_seed  # noqa: E402
 
 
-# =====================================================================
-# Patch AQLM to support Qwen3 (Qwen3 is Llama-like but model_type="qwen3")
-# =====================================================================
-
-def _patch_aqlm_for_qwen3():
-    """
-    AQLM's modelutils.py has LLAMA_LIKE = ("llama", "Yi", "mistral", "mixtral", "gemma", "cohere", "qwen2")
-    but Qwen3 uses model_type="qwen3". Patch it to include "qwen3".
-    Also patch get_sequential_groups to handle qwen3.
-    Also patch get_inps to use a Catcher that proxies __getattr__ (needed for Qwen3's attention_type).
-    """
-    import src.modelutils as aqlm_modelutils
-
-    # Add qwen3 to LLAMA_LIKE
-    if "qwen3" not in aqlm_modelutils.LLAMA_LIKE:
-        aqlm_modelutils.LLAMA_LIKE = aqlm_modelutils.LLAMA_LIKE + ("qwen3",)
-        print(f"[AQLM patch] Added 'qwen3' to LLAMA_LIKE: {aqlm_modelutils.LLAMA_LIKE}")
-
-    # Patch get_sequential_groups to handle qwen3 explicitly
-    _orig_get_sequential_groups = aqlm_modelutils.get_sequential_groups
-
-    def _patched_get_sequential_groups(model):
-        if model.config.model_type == "qwen3":
-            # Qwen3 has identical layer structure to Llama
-            return [
-                ["self_attn.k_proj", "self_attn.v_proj", "self_attn.q_proj"],
-                ["self_attn.o_proj"],
-                ["mlp.up_proj", "mlp.gate_proj"],
-                ["mlp.down_proj"],
-            ]
-        return _orig_get_sequential_groups(model)
-
-    aqlm_modelutils.get_sequential_groups = _patched_get_sequential_groups
-
-    # Patch get_inps to use a Catcher that proxies __getattr__
-    # (Qwen3's forward loop accesses decoder_layer.attention_type before calling forward)
-    import main as aqlm_main
-    from src.modelutils import FALCON_TYPES, get_layers
-
-    @torch.no_grad()
-    def _patched_get_inps(model, data, model_seqlen, devices, offload_activations):
-        """Patched version of AQLM's get_inps with proper attribute proxying in Catcher."""
-        print("catching layer inputs from data", flush=True)
-        layers = get_layers(model)
-        device = devices[0] if not offload_activations else torch.device("cpu")
-
-        if isinstance(data, torch.Tensor) and data.shape[0] == 1:
-            num_sequences, num_tokens_dropped = data.numel() // model_seqlen, data.numel() % model_seqlen
-            data = [data[:, i * model_seqlen : (i + 1) * model_seqlen].to(device) for i in range(num_sequences)]
-            print(f"Got {len(data)} sequences of {model_seqlen} tokens, dropped last {num_tokens_dropped} tokens")
-            del num_sequences, num_tokens_dropped
-
-        assert all(sequence.shape[1] == model_seqlen for sequence in data)
-
-        emb = model.get_input_embeddings()
-        emb_device = emb.weight.device
-        if emb_device.type != "cuda":
-            emb = emb.to(device)
-            if model.config.model_type == "opt":
-                model.model.decoder.embed_positions = model.model.decoder.embed_positions.to(device)
-                if hasattr(model.model.decoder, "project_in") and model.model.decoder.project_in:
-                    model.model.decoder.project_in = model.model.decoder.project_in.to(device)
-        device = emb.weight.device
-        layer_device = next(layers[0].parameters()).device
-        layers[0] = layers[0].to(device)
-
-        dtype = next(iter(model.parameters())).dtype
-        nsamples_per_device = (len(data) - 1) // len(devices) + 1
-        inps = [
-            torch.zeros(
-                (min(nsamples_per_device, len(data) - i * nsamples_per_device), model_seqlen, model.config.hidden_size),
-                dtype=dtype,
-                device=devices[i] if not offload_activations else "cpu",
-                pin_memory=offload_activations,
-            )
-            for i in range(len(devices))
-        ]
-        forward_arg_names = ["attention_mask", "position_ids"]
-        if model.config.model_type.lower() in FALCON_TYPES:
-            forward_arg_names.append("alibi")
-        # Qwen3 (and newer Llama-like models) pass rotary embeddings as position_embeddings
-        if model.config.model_type in ("qwen3", "qwen2"):
-            forward_arg_names.append("position_embeddings")
-
-        cache = {"i": 0, "alibi": None}
-
-        class CatcherExit(Exception):
-            pass
-
-        class Catcher(nn.Module):
-            """Catcher that proxies attribute access to wrapped module."""
-            def __init__(self, module):
-                super().__init__()
-                self.module = module
-
-            def __getattr__(self, name):
-                if name == "module":
-                    return super().__getattr__(name)
-                try:
-                    return super().__getattr__(name)
-                except AttributeError:
-                    return getattr(self.module, name)
-
-            def forward(self, inp, **kwargs):
-                inps[cache["i"] // nsamples_per_device][cache["i"] % nsamples_per_device] = inp
-                cache["i"] += 1
-                for forward_arg_name in forward_arg_names:
-                    cache[forward_arg_name] = kwargs.get(forward_arg_name)
-                raise CatcherExit()
-
-        layers[0] = Catcher(layers[0])
-        saved_num_threads = torch.get_num_threads()
-        torch.set_num_threads(min(16, saved_num_threads))
-        for batch_inps in data:
-            try:
-                if isinstance(batch_inps, (list, tuple)):
-                    batch_inps, *_ = batch_inps
-                batch_inps = batch_inps.to(device)
-                model(batch_inps, attention_mask=torch.ones_like(batch_inps))
-            except CatcherExit:
-                pass
-
-        torch.set_num_threads(saved_num_threads)
-        layers[0] = layers[0].module
-
-        layers[0] = layers[0].to(layer_device)
-        model.get_input_embeddings().to(emb_device)
-        if model.config.model_type == "opt":
-            model.model.decoder.embed_positions = model.model.decoder.embed_positions.to(emb_device)
-            if hasattr(model.model.decoder, "project_in") and model.model.decoder.project_in:
-                model.model.decoder.project_in = model.model.decoder.project_in.to(emb_device)
-        torch.cuda.empty_cache()
-
-        forward_args = {k: cache[k] for k in forward_arg_names}
-        assert cache["i"] == sum(len(inp_tensor) for inp_tensor in inps), "internal error: found empty rows in inps"
-        return inps, forward_args
-
-    aqlm_main.get_inps = _patched_get_inps
-
-    # Patch update_outs and _compute_mse_on_batch to handle Qwen3's raw tensor output.
-    # Qwen3DecoderLayer.forward returns a tensor, not a tuple like Llama/Mistral.
-    # AQLM's code does `layer(...)[0]` which for a tensor indexes the batch dim (wrong),
-    # and `outs, *_ = layer(...)` which unpacks over the batch dim (wrong).
-    import src.finetune as aqlm_finetune
-    from tqdm import trange
-
-    @torch.no_grad()
-    def _patched_update_outs(layer, inps_tensor, outs_tensor, compute_mse, **forward_args):
-        device = torch.device(f"cuda:{torch.cuda.current_device()}" if torch.cuda.is_available() else "cpu")
-        out_losses = []
-        for j in trange(len(inps_tensor), desc="calc outs after quantization" if compute_mse else "calc outs before quantization", leave=False):
-            result = layer(inps_tensor[j].to(device).unsqueeze(0), **forward_args)
-            # Handle both tuple output (Llama) and tensor output (Qwen3)
-            outs_batch = result[0] if isinstance(result, tuple) else result
-            if compute_mse:
-                batch_size = outs_batch.shape[0]
-                outs_batch_loss = (
-                    (outs_batch - outs_tensor[j].to(device)).float().square().view(batch_size, -1).mean(dim=-1)
-                )
-                outs_batch_loss /= outs_batch.float().square().view(batch_size, -1).mean(dim=-1).clamp(min=1e-6)
-                outs_batch_loss = outs_batch_loss.mean()
-                out_losses.append(outs_batch_loss.item())
-            outs_tensor[j].copy_(outs_batch.reshape_as(outs_tensor[j]), non_blocking=True)
-        return out_losses
-
-    aqlm_main.update_outs = _patched_update_outs
-
-    # Patch _compute_mse_on_batch to handle tensor output
-    import warnings
-    import torch.nn.functional as F
-
-    _orig_compute_mse = aqlm_finetune._compute_mse_on_batch
-
-    def _patched_compute_mse_on_batch(layer, batch_iter, **kwargs):
-        inps_batch, outs_batch = next(batch_iter)
-        inps_batch = inps_batch.to(dtype=torch.float32)
-        outs_batch = outs_batch.to(dtype=torch.float32)
-
-        if inps_batch.shape[0] != 1:
-            for name, value in list(kwargs.items()):
-                if isinstance(value, torch.Tensor) and value.shape[0] == 1:
-                    if name not in ("attention_mask", "position_ids"):
-                        warnings.warn(f"Tiling an unexpected kwarg {name} over batch size")
-                    repeats = [len(inps_batch)] + [1 for _ in range(value.ndim - 1)]
-                    kwargs[name] = value.tile(*repeats)
-
-        result = layer(inps_batch, **kwargs)
-        # Handle both tuple output (Llama) and tensor output (Qwen3)
-        outs_prediction = result[0] if isinstance(result, tuple) else result
-        assert outs_prediction.shape == outs_batch.shape, (
-            f"Shape mismatch: prediction {outs_prediction.shape} vs target {outs_batch.shape}"
-        )
-        return F.mse_loss(outs_prediction, outs_batch)
-
-    aqlm_finetune._compute_mse_on_batch = _patched_compute_mse_on_batch
+def _qw_class():
+    from src.aq import QuantizedWeight, QuantizedLinear  # upstream
+    return QuantizedWeight, QuantizedLinear
 
 
-# =====================================================================
-# Model loading (our infrastructure)
-# =====================================================================
-
-def get_model(model_name):
-    """Load model using our standard infrastructure."""
-    def skip(*args, **kwargs):
-        pass
-
-    torch.nn.init.kaiming_uniform_ = skip
-    torch.nn.init.uniform_ = skip
-    torch.nn.init.normal_ = skip
-
-    downloads_dir = os.environ.get("BILLM_DOWNLOADS_DIR", "./downloads")
-
-    if "opt" in model_name.lower():
-        from transformers import OPTForCausalLM
-        model = OPTForCausalLM.from_pretrained(
-            model_name, torch_dtype="auto", cache_dir=downloads_dir,
-            use_safetensors=True, attn_implementation="eager",
-        )
-        model.seqlen = model.config.max_position_embeddings
-    elif "llama" in model_name.lower():
-        from transformers import LlamaForCausalLM
-        model = LlamaForCausalLM.from_pretrained(
-            model_name, torch_dtype="auto", cache_dir=downloads_dir,
-            use_safetensors=True, attn_implementation="eager",
-        )
-        model.seqlen = 2048
-    elif "qwen" in model_name.lower():
-        from transformers import AutoModelForCausalLM
-        model = AutoModelForCausalLM.from_pretrained(
-            model_name, torch_dtype="auto", cache_dir=downloads_dir,
-            attn_implementation="eager",
-        )
-        model.seqlen = min(model.config.max_position_embeddings, 2048)
-    else:
-        raise ValueError(f"Unsupported model: {model_name}")
-
-    model.eval()
-    return model
+def qw_bits(qw):
+    """Stored bits of one upstream QuantizedWeight: codes at nbits_per_codebook each (bit-packed;
+    the in-memory container is int16/int32), codebooks + scales at their stored dtype width."""
+    codes = qw.get_codes()
+    code_bits = codes.numel() * qw.nbits_per_codebook
+    code_container_bits = codes.numel() * codes.element_size() * 8
+    cb = qw.get_codebooks()
+    assert qw.codebook_value_nbits >= 16, "quantized codebooks not used in the paper 2-bit config"
+    cb_bits = cb.numel() * cb.element_size() * 8
+    sc = qw.get_scales()
+    assert qw.scale_nbits == 0
+    sc_bits = sc.numel() * sc.element_size() * 8
+    return dict(codes=code_bits, codebooks=cb_bits, scales=sc_bits,
+                codes_container=code_container_bits, n=qw.out_features * qw.in_features)
 
 
-def detect_model_type(model):
-    class_name = model.__class__.__name__.lower()
-    if 'opt' in class_name:
-        return 'opt'
-    elif 'llama' in class_name:
-        return 'llama'
-    elif 'qwen' in class_name:
-        return 'qwen'
-    raise ValueError(f"Unknown model class: {model.__class__.__name__}")
+def bpw_report(per_linear):
+    tot = {k: sum(d[k] for d in per_linear.values()) for k in ("codes", "codebooks", "scales",
+                                                              "codes_container", "n")}
+    n = tot["n"]
+    rep = {"n_weights": n, "n_linears": len(per_linear),
+           "streams_bpw": {k: tot[k] / n for k in ("codes", "codebooks", "scales")},
+           "bpw": (tot["codes"] + tot["codebooks"] + tot["scales"]) / n,
+           "bpw_int_container": (tot["codes_container"] + tot["codebooks"] + tot["scales"]) / n}
+    print(f"AQLM-BPW: {len(per_linear)} quantized linears, {n} weights", flush=True)
+    for k, v in rep["streams_bpw"].items():
+        print(f"AQLM-BPW   {k:12s} {v:.5f}", flush=True)
+    print(f"AQLM-BPW   TOTAL        {rep['bpw']:.5f}   (codes in int container: "
+          f"{rep['bpw_int_container']:.5f})", flush=True)
+    return rep
 
 
-# =====================================================================
-# AQLM Quantization Wrapper
-# =====================================================================
-
-def aqlm_quantize_model(model, args):
-    """
-    Run AQLM quantization on a model using the official AQLM codebase.
-
-    Args:
-        model: a pretrained HF model
-        args: namespace with AQLM hyperparameters
-
-    Returns:
-        (model, bpw): quantized model and effective bits per weight
-    """
-    # Patch AQLM for Qwen3 support
-    _patch_aqlm_for_qwen3()
-
-    # Disable TF32 as required by AQLM
-    torch.backends.cudnn.allow_tf32 = False
-    torch.backends.cuda.matmul.allow_tf32 = False
-
-    # Import AQLM modules (after patching)
-    from main import quantize_model as aqlm_quantize
-    from src.aq import QuantizedWeight
-
-    # Create AQLM args namespace
-    aqlm_args = argparse.Namespace(
-        # Model
-        model_path=args.model,
-        model_seqlen=model.seqlen,
-        dtype="auto",
-        # Data
-        dataset=args.dataset,
-        nsamples=args.nsamples,
-        seed=args.seed,
-        val_size=args.val_size,
-        # Quantization architecture
-        num_codebooks=args.num_codebooks,
-        nbits_per_codebook=args.nbits_per_codebook,
-        in_group_size=args.in_group_size,
-        out_group_size=args.out_group_size,
-        scale_nbits=args.scale_nbits,
-        codebook_value_nbits=args.codebook_value_nbits,
-        codebook_value_num_groups=args.codebook_value_num_groups,
-        # Optimization
-        lr=args.lr,
-        max_epochs=args.max_epochs,
-        steps_per_epoch=args.steps_per_epoch,
-        beam_size=args.beam_size,
-        relative_mse_tolerance=args.relative_mse_tolerance,
-        init_max_iter=args.init_max_iter,
-        init_max_points_per_centroid=args.init_max_points_per_centroid,
-        use_faiss=False,
-        print_frequency=args.print_frequency,
-        # Finetuning
-        finetune_max_epochs=args.finetune_max_epochs,
-        finetune_early_stop=args.finetune_early_stop,
-        finetune_lr=args.finetune_lr,
-        finetune_batch_size=args.finetune_batch_size,
-        finetune_adam_beta1=0.9,
-        finetune_adam_beta2=0.95,
-        finetune_keep_best=args.finetune_keep_best,
-        local_batch_size=args.local_batch_size,
-        # Device
-        devices=[torch.device(args.device)],
-        offload_activations=args.offload_activations,
-        # Misc
-        skip_out_loss=False,
-        true_sequential=args.true_sequential,
-        use_checkpointing=False,
-        mix_compression=False,
-        use_fast_tokenizer=False,
-        trust_remote_code=False,
-        # Save/Load (not used)
-        load=None,
-        save=None,
-        resume=False,
-        on_save=None,
-        wandb=False,
-        no_quant=False,
-        attn_implementation="eager",
-    )
-
-    print(f"\n{'='*60}")
-    print(f"AQLM Quantization Configuration:")
-    print(f"  num_codebooks={args.num_codebooks}, nbits_per_codebook={args.nbits_per_codebook}")
-    print(f"  in_group_size={args.in_group_size}, out_group_size={args.out_group_size}")
-    print(f"  nsamples={args.nsamples}, val_size={args.val_size}")
-    print(f"  max_epochs={args.max_epochs}, steps_per_epoch={args.steps_per_epoch}")
-    print(f"  relative_mse_tolerance={args.relative_mse_tolerance}")
-    print(f"  finetune_max_epochs={args.finetune_max_epochs}")
-    print(f"  beam_size={args.beam_size}")
-    print(f"  device={args.device}")
-    print(f"{'='*60}\n")
-
-    # Run AQLM quantization
-    aqlm_quantize(model, aqlm_args)
-
-    # Compute effective bpw from quantized layers
-    total_bits = 0
-    total_params = 0
-    for name, module in model.named_modules():
-        if isinstance(module, QuantizedWeight):
-            bpw_layer = module.estimate_nbits_per_parameter()
-            n_params = module.out_features * module.in_features
-            total_bits += bpw_layer * n_params
-            total_params += n_params
-
-    bpw = total_bits / total_params if total_params > 0 else 0
-    print(f"\nEffective bits per weight: {bpw:.4f}")
-    print(f"Total quantized parameters: {total_params:,}")
-
-    return model, bpw
+@torch.no_grad()
+def restore_aqlm(model, d, dev):
+    QuantizedWeight, QuantizedLinear = _qw_class()
+    layers = model.model.layers
+    per_linear, n_other = {}, 0
+    for i in range(len(layers)):
+        L = torch.load(os.path.join(d, f"{i}.pth"), map_location="cpu", weights_only=False)
+        tgt = layers[i]
+        tmods = dict(tgt.named_modules())
+        for name, m in L.named_modules():
+            if isinstance(m, QuantizedLinear):
+                qw = m.quantized_weight.to(dev)
+                W = qw()
+                lin = tmods[name]
+                assert isinstance(lin, nn.Linear) and lin.weight.shape == W.shape, (i, name)
+                lin.weight.data.copy_(W.to(lin.weight.dtype))
+                assert (m.bias is None) == (lin.bias is None)
+                if m.bias is not None:
+                    lin.bias.data.copy_(m.bias.data)
+                per_linear[f"model.layers.{i}.{name}"] = qw_bits(qw)
+                m.quantized_weight = qw.cpu()
+        # non-quantized tensors of the block (norms incl. q_norm/k_norm, tuned by block finetuning)
+        tsd = tgt.state_dict()
+        for k, v in L.state_dict().items():
+            if ".quantized_weight." in k:
+                continue
+            assert k in tsd, (i, k)
+            if not k.endswith(".bias") or "proj" not in k:
+                tsd[k].copy_(v)
+                n_other += 1
+        del L
+    nq = torch.load(os.path.join(d, "not_quantized_weights.pt"), map_location="cpu", weights_only=False)
+    sd = model.state_dict()
+    for k, v in nq.items():
+        assert k in sd, k
+        sd[k].copy_(v)
+    print(f"AQLMRESTORE: {len(per_linear)} quantized linears, {n_other} block tensors, "
+          f"{len(nq)} not-quantized tensors from {d}", flush=True)
+    return per_linear
 
 
-# =====================================================================
-# Evaluation
-# =====================================================================
+@torch.no_grad()
+def restore_pv(model, p, dev):
+    QuantizedWeight, _ = _qw_class()
+    bm = os.path.join(p, "best_model")
+    files = sorted(glob.glob(os.path.join(bm, "*.pth")))
+    sd = model.state_dict()
+    per_linear = {}
+    nq = torch.load(os.path.join(bm, "non_quantized_state_dict.pth"), map_location="cpu",
+                    weights_only=False)
+    for f in files:
+        name = os.path.basename(f)[:-4]
+        if name == "non_quantized_state_dict":
+            continue
+        qw = torch.load(f, map_location=dev, weights_only=False)
+        assert isinstance(qw, QuantizedWeight), f
+        W = qw()
+        key = name if name in sd else name + ".weight"
+        assert key in sd and sd[key].shape == W.shape, (name, key)
+        sd[key].copy_(W.to(sd[key].dtype))
+        per_linear[key] = qw_bits(qw)
+    for k, v in nq.items():
+        kk = k.replace("_fsdp_wrapped_module.", "").replace("_checkpoint_wrapped_module.", "")
+        assert kk in sd, k
+        sd[kk].copy_(v.to(sd[kk].dtype))
+    print(f"PVRESTORE: {len(per_linear)} quantized linears, {len(nq)} non-quantized tensors from {bm}",
+          flush=True)
+    return per_linear
 
-# =====================================================================
-# Main
-# =====================================================================
+
+@torch.no_grad()
+def restore_hf_release(model, repo, dev):
+    """Authors' released AQLM/PV checkpoint in the transformers 'aqlm' format (per linear: codes packed as
+    signed ints, codebooks [C, 2^b, og, ig], scales [out_groups,1,1,1]); dequantized with the upstream
+    inference_lib formula (_dequantize_weight); every other tensor in the release (norms, embeddings, lm_head
+    as tuned by the authors) is copied in too."""
+    import json as _json
+    from huggingface_hub import snapshot_download
+    from safetensors import safe_open
+    sys.path.insert(0, os.path.join(AQLM_SRC, "inference_lib", "src"))
+    from aqlm.utils import _dequantize_weight, unpack_int_data
+    d = snapshot_download(repo)
+    qc = _json.load(open(os.path.join(d, "config.json")))["quantization_config"]
+    nbits = qc["nbits_per_codebook"]
+    tensors = {}
+    for f in sorted(glob.glob(os.path.join(d, "*.safetensors"))):
+        with safe_open(f, "pt") as g:
+            for k in g.keys():
+                tensors[k] = g.get_tensor(k)
+    sd = model.state_dict()
+    per_linear, n_other = {}, 0
+    for k in [k for k in tensors if k.endswith(".codes")]:
+        base = k[:-len(".codes")]
+        codes = unpack_int_data(tensors[k], nbits).to(dev)
+        cb = tensors[base + ".codebooks"].to(dev)
+        sc = tensors[base + ".scales"].to(dev)
+        W = _dequantize_weight(codes, cb.float(), sc.float())
+        key = base + ".weight"
+        assert key in sd and sd[key].shape == W.shape, (key, W.shape)
+        sd[key].copy_(W.to(sd[key].dtype))
+        if base + ".bias" in tensors:
+            sd[base + ".bias"].copy_(tensors[base + ".bias"])
+        per_linear[key] = dict(codes=codes.numel() * nbits, codebooks=cb.numel() * cb.element_size() * 8,
+                               scales=sc.numel() * sc.element_size() * 8,
+                               codes_container=tensors[k].numel() * tensors[k].element_size() * 8,
+                               n=W.numel())
+    for k, v in tensors.items():
+        if k.endswith((".codes", ".codebooks", ".scales")):
+            continue
+        if k in sd:
+            sd[k].copy_(v.to(sd[k].dtype))
+            n_other += 1
+        else:
+            print(f"HFRELEASE: ignoring {k}", flush=True)
+    print(f"HFRELEASE: {repo} ({qc}) -> {len(per_linear)} dequantized linears, {n_other} other tensors",
+          flush=True)
+    return per_linear
+
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="AQLM (ICML 2024) quantization benchmark"
-    )
-    parser.add_argument('model', type=str, help='HuggingFace model name')
-    parser.add_argument('dataset', type=str, choices=['wikitext2', 'c4'],
-                        help='Calibration + eval dataset')
-    parser.add_argument('--seed', type=int, default=0)
-    parser.add_argument('--device', type=str, default='cuda:0')
-
-    # AQLM quantization architecture (2-bit defaults: 1x16 scheme)
-    parser.add_argument('--num_codebooks', type=int, default=1,
-                        help='Number of codebooks per layer (1 for 2-bit)')
-    parser.add_argument('--nbits_per_codebook', type=int, default=16,
-                        help='Bits per codebook index (16 for 2-bit with 1 codebook)')
-    parser.add_argument('--in_group_size', type=int, default=8,
-                        help='Number of input features grouped together (8D vectors)')
-    parser.add_argument('--out_group_size', type=int, default=1,
-                        help='Number of output features grouped together')
-    parser.add_argument('--scale_nbits', type=int, default=0,
-                        help='Bits for group-wise scale quantization (0=row-wise only)')
-    parser.add_argument('--codebook_value_nbits', type=int, default=16,
-                        help='Bits for codebook value storage')
-    parser.add_argument('--codebook_value_num_groups', type=int, default=1)
-
-    # Calibration data
-    parser.add_argument('--nsamples', type=int, default=128,
-                        help='Number of calibration sequences')
-    parser.add_argument('--val_size', type=int, default=0,
-                        help='Validation sequences for early stopping')
-
-    # Optimization
-    parser.add_argument('--max_epochs', type=int, default=100,
-                        help='Max beam search epochs per layer')
-    parser.add_argument('--steps_per_epoch', type=int, default=100,
-                        help='Adam steps per beam search epoch')
-    parser.add_argument('--lr', type=float, default=1e-4,
-                        help='Learning rate for Adam')
-    parser.add_argument('--beam_size', type=int, default=1,
-                        help='Beam search width')
-    parser.add_argument('--relative_mse_tolerance', type=float, default=0.01,
-                        help='Early stopping tolerance (0.01 = stop when <1%% improvement)')
-    parser.add_argument('--init_max_iter', type=int, default=100,
-                        help='K-means iterations for codebook initialization')
-    parser.add_argument('--init_max_points_per_centroid', type=int, default=None,
-                        help='Max points per centroid during init')
-    parser.add_argument('--print_frequency', type=int, default=10)
-
-    # Finetuning
-    parser.add_argument('--finetune_max_epochs', type=int, default=5,
-                        help='Max finetuning epochs per layer (0 = no finetuning)')
-    parser.add_argument('--finetune_early_stop', type=int, default=3)
-    parser.add_argument('--finetune_lr', type=float, default=1e-5)
-    parser.add_argument('--finetune_batch_size', type=int, default=1)
-    parser.add_argument('--finetune_keep_best', action='store_true')
-    parser.add_argument('--local_batch_size', type=int, default=None)
-    parser.add_argument('--offload_activations', action='store_true',
-                        help='Offload activations to CPU to save GPU memory')
-    parser.add_argument('--true_sequential', action='store_true',
-                        help='Process sublayers sequentially (more accurate, slower)')
-
-    # Downstream eval — flags provided by add_eval_cli (--full_eval, --eval_extra_ppl,
-    # --ppl_eval_seqlen, --eval_arc, --eval_mmlu, --eval_hellaswag).
-    from csv_utils import append_result as csv_append
+    p = argparse.ArgumentParser(description="AQLM / PV-tuning baseline eval (upstream checkpoints)")
+    p.add_argument("model", type=str)
+    p.add_argument("--aqlm_dir", type=str, default=None)
+    p.add_argument("--pv_dir", type=str, default=None)
+    p.add_argument("--hf_release", type=str, default=None, help="authors' released aqlm-format HF repo")
+    p.add_argument("--tag", type=str, required=True)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--device", type=str, default="cuda:0")
+    p.add_argument("--bpw_only", action="store_true")
     from eval_utils import add_eval_cli, resolve_eval_flags, evaluate_and_log_all
-    add_eval_cli(parser)
-
-    args = parser.parse_args()
-
+    add_eval_cli(p)
+    args = p.parse_args()
+    assert sum(map(bool, (args.aqlm_dir, args.pv_dir, args.hf_release))) == 1
     set_seed(args.seed)
     torch.manual_seed(args.seed)
-    torch.cuda.manual_seed(args.seed)
+    dev = torch.device(args.device)
+    from run_tesseraq import get_model
 
-    print(f"Loading model: {args.model}")
     model = get_model(args.model)
-
-    # Quantize with AQLM
     tick = time.time()
-    model, bpw = aqlm_quantize_model(model, args)
-    quant_time = time.time() - tick
-
-    scheme = f"{args.num_codebooks}x{args.nbits_per_codebook}g{args.in_group_size}"
-    extra = {
-        "num_codebooks": args.num_codebooks,
-        "nbits_per_codebook": args.nbits_per_codebook,
-        "in_group_size": args.in_group_size,
-        "out_group_size": args.out_group_size,
-        "nsamples": args.nsamples,
-        "max_epochs": args.max_epochs,
-        "steps_per_epoch": args.steps_per_epoch,
-        "relative_mse_tolerance": args.relative_mse_tolerance,
-        "finetune_max_epochs": args.finetune_max_epochs,
-        "beam_size": args.beam_size,
-        "scheme": scheme,
-    }
-
-    eval_flags = resolve_eval_flags(args, primary_dataset=args.dataset)
-
-    model_short = args.model.split('/')[-1]
-    print(f"\n{'='*60}")
-    print(f"RESULT: AQLM {scheme} on {model_short}")
-    print(f"  Seed: {args.seed}")
-    print(f"  Effective bpw: ~{bpw:.4f}")
-    print(f"  Quantization time: {quant_time:.1f}s")
-    print(f"  PPL eval datasets: {eval_flags['ppl_datasets']}")
-    print(f"{'='*60}")
-
+    if args.aqlm_dir:
+        per_linear = restore_aqlm(model, args.aqlm_dir, dev)
+        src = args.aqlm_dir
+    elif args.pv_dir:
+        per_linear = restore_pv(model, args.pv_dir, dev)
+        src = args.pv_dir
+    else:
+        per_linear = restore_hf_release(model, args.hf_release, dev)
+        src = os.path.join("/path/to/scratch/baselines2/ckpt/hf_release", args.hf_release.replace("/", "__"))
+        os.makedirs(src, exist_ok=True)
+    n_lin = sum(1 for n, m in model.model.layers.named_modules() if isinstance(m, nn.Linear))
+    assert len(per_linear) == n_lin, f"restored {len(per_linear)} of {n_lin} decoder linears"
+    rep = bpw_report(per_linear)
+    with open(os.path.join(src, f"crb_bpw_{args.tag}.json"), "w") as f:
+        json.dump(rep, f, indent=1)
+    if args.bpw_only:
+        return
+    if getattr(model, "_gemma3_fix_state", None) is not None:
+        pass  # hook stays installed on the CRB-loaded model (we only copied tensors in)
+    model.eval()
+    eval_flags = resolve_eval_flags(args, primary_dataset="wikitext2")
+    short = args.model.rstrip("/").split("/")[-1]
+    print(f"\n{'=' * 60}\nRESULT: {args.tag} on {short}\n  measured bpw: {rep['bpw']:.4f}\n"
+          f"  checkpoint: {src}\n  restore time: {time.time() - tick:.1f}s\n{'=' * 60}", flush=True)
     evaluate_and_log_all(
-        model, args.model, torch.device(args.device),
-        method="aqlm",
-        bpw=bpw, seed=args.seed, blocksize=args.in_group_size,
-        salient_metric="",
-        extra_params=extra,
-        quantization_time_s=quant_time,
-        ppl_datasets=eval_flags["ppl_datasets"],
-        eval_mmlu=eval_flags["eval_mmlu"],
-        eval_hellaswag=eval_flags["eval_hellaswag"],
-        eval_arc=eval_flags["eval_arc"],
-        ppl_eval_seqlen=eval_flags["ppl_eval_seqlen"],
-        save_title_prefix=f"aqlm_{scheme}_{model_short}_seed{args.seed}",
-    )
+        model, args.model, dev, method=args.tag, bpw=rep["bpw"], seed=args.seed,
+        blocksize=0, salient_metric="", extra_params={"ckpt": src},
+        quantization_time_s=0.0, ppl_datasets=eval_flags["ppl_datasets"],
+        eval_mmlu=eval_flags["eval_mmlu"], eval_hellaswag=eval_flags["eval_hellaswag"],
+        eval_arc=eval_flags["eval_arc"], ppl_eval_seqlen=eval_flags["ppl_eval_seqlen"],
+        save_title_prefix=f"{args.tag}_{short}_seed{args.seed}",
+        eval_tasks=eval_flags["eval_tasks"])
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

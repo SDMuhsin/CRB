@@ -2,12 +2,12 @@ ninja_required_version = 1.3
 cxx = c++
 nvcc = /usr/local/cuda/bin/nvcc
 
-cflags = -DTORCH_EXTENSION_NAME=dpk_kernels -DTORCH_API_INCLUDE_EXTENSION_H -DPYBIND11_COMPILER_TYPE=\"_gcc\" -DPYBIND11_STDLIB=\"_libstdcpp\" -DPYBIND11_BUILD_ABI=\"_cxxabi1011\" -isystem /workspace/BiLLM2/env/lib/python3.10/site-packages/torch/include -isystem /workspace/BiLLM2/env/lib/python3.10/site-packages/torch/include/torch/csrc/api/include -isystem /workspace/BiLLM2/env/lib/python3.10/site-packages/torch/include/TH -isystem /workspace/BiLLM2/env/lib/python3.10/site-packages/torch/include/THC -isystem /usr/local/cuda/include -isystem /usr/include/python3.10 -D_GLIBCXX_USE_CXX11_ABI=0 -fPIC -std=c++17 -O3
+cflags = -DTORCH_EXTENSION_NAME=dpk_kernels -DTORCH_API_INCLUDE_EXTENSION_H -DPYBIND11_COMPILER_TYPE=\"_gcc\" -DPYBIND11_STDLIB=\"_libstdcpp\" -DPYBIND11_BUILD_ABI=\"_cxxabi1011\" -isystem /path/to/CRB/env/lib/python3.10/site-packages/torch/include -isystem /path/to/CRB/env/lib/python3.10/site-packages/torch/include/torch/csrc/api/include -isystem /path/to/CRB/env/lib/python3.10/site-packages/torch/include/TH -isystem /path/to/CRB/env/lib/python3.10/site-packages/torch/include/THC -isystem /usr/local/cuda/include -isystem /usr/include/python3.10 -D_GLIBCXX_USE_CXX11_ABI=0 -fPIC -std=c++17 -O3
 post_cflags = 
-cuda_cflags = -DTORCH_EXTENSION_NAME=dpk_kernels -DTORCH_API_INCLUDE_EXTENSION_H -DPYBIND11_COMPILER_TYPE=\"_gcc\" -DPYBIND11_STDLIB=\"_libstdcpp\" -DPYBIND11_BUILD_ABI=\"_cxxabi1011\" -isystem /workspace/BiLLM2/env/lib/python3.10/site-packages/torch/include -isystem /workspace/BiLLM2/env/lib/python3.10/site-packages/torch/include/torch/csrc/api/include -isystem /workspace/BiLLM2/env/lib/python3.10/site-packages/torch/include/TH -isystem /workspace/BiLLM2/env/lib/python3.10/site-packages/torch/include/THC -isystem /usr/local/cuda/include -isystem /usr/include/python3.10 -D_GLIBCXX_USE_CXX11_ABI=0 -D__CUDA_NO_HALF_OPERATORS__ -D__CUDA_NO_HALF_CONVERSIONS__ -D__CUDA_NO_BFLOAT16_CONVERSIONS__ -D__CUDA_NO_HALF2_OPERATORS__ --expt-relaxed-constexpr -gencode=arch=compute_86,code=compute_86 -gencode=arch=compute_86,code=sm_86 --compiler-options '-fPIC' -O3 -gencode=arch=compute_86,code=sm_86 -lineinfo -std=c++17
+cuda_cflags = -DTORCH_EXTENSION_NAME=dpk_kernels -DTORCH_API_INCLUDE_EXTENSION_H -DPYBIND11_COMPILER_TYPE=\"_gcc\" -DPYBIND11_STDLIB=\"_libstdcpp\" -DPYBIND11_BUILD_ABI=\"_cxxabi1011\" -isystem /path/to/CRB/env/lib/python3.10/site-packages/torch/include -isystem /path/to/CRB/env/lib/python3.10/site-packages/torch/include/torch/csrc/api/include -isystem /path/to/CRB/env/lib/python3.10/site-packages/torch/include/TH -isystem /path/to/CRB/env/lib/python3.10/site-packages/torch/include/THC -isystem /usr/local/cuda/include -isystem /usr/include/python3.10 -D_GLIBCXX_USE_CXX11_ABI=0 -D__CUDA_NO_HALF_OPERATORS__ -D__CUDA_NO_HALF_CONVERSIONS__ -D__CUDA_NO_BFLOAT16_CONVERSIONS__ -D__CUDA_NO_HALF2_OPERATORS__ --expt-relaxed-constexpr -gencode=arch=compute_86,code=compute_86 -gencode=arch=compute_86,code=sm_86 --compiler-options '-fPIC' -O3 -gencode=arch=compute_86,code=sm_86 -lineinfo -std=c++17
 cuda_post_cflags = 
 cuda_dlink_post_cflags = 
-ldflags = -shared -L/workspace/BiLLM2/env/lib/python3.10/site-packages/torch/lib -lc10 -lc10_cuda -ltorch_cpu -ltorch_cuda -ltorch -ltorch_python -L/usr/local/cuda/lib64 -lcudart
+ldflags = -shared -L/path/to/CRB/env/lib/python3.10/site-packages/torch/lib -lc10 -lc10_cuda -ltorch_cpu -ltorch_cuda -ltorch -ltorch_python -L/usr/local/cuda/lib64 -lcudart
 
 rule compile
   command = $cxx -MMD -MF $out.d $cflags -c $in -o $out $post_cflags
@@ -24,9 +24,9 @@ rule cuda_compile
 rule link
   command = $cxx $in $ldflags -o $out
 
-build dpk_ext.o: compile /workspace/BiLLM2/kernels/cuda/dpk_ext.cpp
-build dpk_gemv.cuda.o: cuda_compile /workspace/BiLLM2/kernels/cuda/dpk_gemv.cu
-build dpk_gemm.cuda.o: cuda_compile /workspace/BiLLM2/kernels/cuda/dpk_gemm.cu
+build dpk_ext.o: compile /path/to/CRB/kernels/cuda/dpk_ext.cpp
+build dpk_gemv.cuda.o: cuda_compile /path/to/CRB/kernels/cuda/dpk_gemv.cu
+build dpk_gemm.cuda.o: cuda_compile /path/to/CRB/kernels/cuda/dpk_gemm.cu
 
 
 

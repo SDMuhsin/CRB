@@ -1,11 +1,11 @@
 #!/bin/bash
 # run_all.sh - roofline measurement campaign runner
 # usage: ./run_all.sh <phase>   phase in: stream triad cache instr vnni mmap
-# Logs -> /workspace/BiLLM2/llmdocs/cpu_kernel_rnd/verify/roofline/<phase>_<ts>.log
-# CSV  -> /workspace/BiLLM2/kernels/cpu/roofline/results/<phase>.csv
+# Logs -> /path/to/CRB/logs/cpu_kernel_rnd/verify/roofline/<phase>_<ts>.log
+# CSV  -> /path/to/CRB/kernels/cpu/roofline/results/<phase>.csv
 set -u
 DIR=$(dirname "$(readlink -f "$0")")
-VERIFY=/workspace/BiLLM2/llmdocs/cpu_kernel_rnd/verify/roofline
+VERIFY=/path/to/CRB/logs/cpu_kernel_rnd/verify/roofline
 RESULTS=$DIR/results
 mkdir -p "$VERIFY" "$RESULTS"
 TS=$(date +%Y%m%d_%H%M%S)

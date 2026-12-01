@@ -25,7 +25,7 @@ from matplotlib.colors import ListedColormap, LinearSegmentedColormap
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-OUT_DIR = "./llmdocs/crb_plots"
+OUT_DIR = "./logs/crb_plots"
 os.makedirs(OUT_DIR, exist_ok=True)
 
 print("Loading BLOOM-1.7B weights...")
@@ -42,7 +42,7 @@ blocksize = 128
 NR = 32
 W = W_full[:NR, :blocksize].clone()
 
-# Structural partition (on 32×128 — same as what we visualize)
+# Structural partition (on 32×128 - same as what we visualize)
 print("Computing structural partition...")
 sys.path.insert(0, '.')
 from utils.structure import structural_guassian_distribution
@@ -215,7 +215,7 @@ wlim = (-wmax, wmax)
 # 1. Original FP16 weight block
 plot_3d(W_sorted, "01_fp16_weights.png", zlim=wlim)
 
-# 2. Partition map — shows which elements are low/mid/salient
+# 2. Partition map - shows which elements are low/mid/salient
 plot_partition_map(mask_low_sorted, mask_mid_sorted, mask_sal_sorted, "02_partition.png")
 
 # 3. Centered salient weights (non-salient zeroed out)
@@ -224,7 +224,7 @@ plot_3d(centered_sorted, "02_centered.png")
 # 4. B1 heatmap (salient positions only)
 plot_binary_heatmap(B1r_sorted, mask_sal_sorted, "03_B1_sign.png")
 
-# 5. α₁B₁ (sparse — non-salient columns are zero)
+# 5. α₁B₁ (sparse - non-salient columns are zero)
 plot_3d(exp1_sorted, "04_alpha1_B1.png", zlim=wlim)
 
 # 6. B2 heatmap (same salient positions, different signs)
@@ -234,7 +234,7 @@ plot_binary_heatmap(B2r_sorted, mask_sal_sorted, "06_B2_sign.png",
 # 7. α₂B₂ (sparse, same positions as α₁B₁)
 plot_3d(exp2_sorted, "07_alpha2_B2.png")
 
-# 8. Combined quantized (all three groups merged — full dense matrix)
+# 8. Combined quantized (all three groups merged - full dense matrix)
 plot_3d(Q_sorted, "08_quantized.png", zlim=wlim)
 
 # 9. Error

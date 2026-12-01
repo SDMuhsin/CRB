@@ -1,0 +1,26 @@
+VPTQ upstream patch P1 "norm_l2mean"  (microsoft/VPTQ branch `algorithm` @ 5a8dfb9)
+Applied at runtime ONLY when CRB_VPTQ_PATCHES=norm_l2mean (src/vptq_bridge.py::_patch_norm_l2mean,
+a monkeypatch of NPVectorQuantizer.init_norm); the upstream checkout is never edited.  This diff shows
+the equivalent source change.
+Why: released init_norm (per-column min / max-min) reproduces the publicly reported breakage
+(issues #180/#191): Llama-2-13B v6/k4096 no-FT W2@4096 = 38.35 (paper Table 10 row #4: 6.29).
+The authors' own checkpoint VPTQ-community/Llama-2-13b-hf-v6-k4096-0-woft stores
+weight_scale == ||W[:,j]||_2 and weight_bias ~= column mean, i.e. the variant left commented out in
+vptq/vptq.py L131-134.  With P1: W2 6.2975 / C4 8.2896 vs paper 6.29 / 8.29.
+--- a/vptq/quantizer.py	2026-11-07 14:43:15.079572603 -0600
++++ b/vptq/quantizer.py	2026-11-07 15:14:29.033570820 -0600
+@@ -171,10 +171,10 @@
+         # self.weight_scale = self.weight_scale
+         # self.weight_bias = torch.mean(weight, dim=self.norm_dim)
+         
+-        weight_min = torch.min(weight, dim=self.norm_dim).values
+-        weight_max = torch.max(weight, dim=self.norm_dim).values
+-        self.weight_scale = weight_max - weight_min
+-        self.weight_bias = weight_min
++        # CRB P1 (norm_l2mean): the authors' variant, commented out in vptq.py L131-134 and
++        # matching the weight_scale/weight_bias stored in VPTQ-community/*-woft checkpoints.
++        self.weight_scale = torch.linalg.norm(weight, dim=self.norm_dim)
++        self.weight_bias = torch.mean(weight, dim=self.norm_dim)
+         
+         # self.weight_scale = torch.std(weight, dim=self.norm_dim) * 0.01
+         # self.weight_bias = torch.mean(weight, dim=self.norm_dim)

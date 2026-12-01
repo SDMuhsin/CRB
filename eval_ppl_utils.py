@@ -307,7 +307,7 @@ def granite_eval(model, testenc, dev, dataset: str, log_wandb: bool = False, sav
         model.model.norm = model.model.norm.to(dev)
     model.lm_head = model.lm_head.to(dev)
 
-    # Granite uses logits_scaling (muP) — must apply it for correct PPL
+    # Granite uses logits_scaling (muP) - must apply it for correct PPL
     logits_scaling = getattr(model.config, "logits_scaling", 1.0)
 
     testenc = testenc.to(dev)

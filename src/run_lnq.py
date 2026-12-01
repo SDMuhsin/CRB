@@ -145,7 +145,7 @@ def fisher_kmeans_init(W, fisher_grad, K=4):
 
     Args:
         W: (output_dim, input_dim) torch tensor on any device
-        fisher_grad: (output_dim, input_dim) torch tensor — squared weight gradients
+        fisher_grad: (output_dim, input_dim) torch tensor - squared weight gradients
         K: number of clusters (default 4 for 2-bit)
 
     Returns:
@@ -591,7 +591,7 @@ def train_least_squares(
         W_np: (output_dim, input_dim) float32 tensor, original weights
         init_labels: (output_dim, input_dim) int8 tensor, initial assignments
         init_centroids: (output_dim, K) float32 tensor, initial codebook
-        H_raw: Hessian tensor — either (input_dim, input_dim) for single-group
+        H_raw: Hessian tensor - either (input_dim, input_dim) for single-group
                or (num_groups, input_dim, input_dim) for multi-group
         num_iterations: alternating optimization iterations (default 3)
         cd_cycles: coordinate descent cycles per update_P call (default 4)
@@ -1157,7 +1157,7 @@ def main():
         help="Don't propagate quantized outputs between layers (match GuidedQuant behavior)",
     )
 
-    # Downstream eval — flags added by add_eval_cli (defines --full_eval,
+    # Downstream eval - flags added by add_eval_cli (defines --full_eval,
     # --eval_extra_ppl, --ppl_eval_seqlen, --eval_arc, --eval_mmlu, --eval_hellaswag).
     sys.path.insert(
         0,

@@ -1,4 +1,4 @@
-/* DOML GEMV decode microkernel — implementation. See doml_gemv.h.
+/* DOML GEMV decode microkernel - implementation. See doml_gemv.h.
  *
  * Inner loop per (row, 64-column chunk):
  *   s64   : 8 B of the salient bitmap (shared across rows)
@@ -11,8 +11,8 @@
  *   value : vpermb against the 16-slot per-(row,group) table
  *           built on the fly from the 10 resident fp8 bytes.
  *
- * The m bit-stream position advances by popcount(~s64) per chunk — IDENTICAL
- * for every row (salience is column-wise) — so it is tracked once per tile.
+ * The m bit-stream position advances by popcount(~s64) per chunk - IDENTICAL
+ * for every row (salience is column-wise) - so it is tracked once per tile.
  * The b1 position advances by popcount(nb64), per row.
  *
  * FP path : two byte tables (bf16 lo/hi) -> vpunpcklbw/hbw -> bf16 words ->
@@ -407,7 +407,7 @@ void doml_gemv_prep_row_i8(const DomlGemvW *w, uint32_t r,
 
 /* one row's decode+FMA for one 64-column chunk (locals via token pasting) */
 /* bf16 words w of a dword pair expand to fp32 as (u << 16) for the even
- * word and (u & 0xFFFF0000) for the odd word — vpslld/vpandd instead of
+ * word and (u & 0xFFFF0000) for the odd word - vpslld/vpandd instead of
  * vpunpck*wd keeps these off port 5 (which the vpermb/vpunpckbw already
  * saturate); the resulting order change is absorbed by the x permutation. */
 #define FP_ROW(n, MF)                                                         \

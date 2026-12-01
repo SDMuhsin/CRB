@@ -9,7 +9,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LLAMA_DIR="$ROOT/temp/llama.cpp"
 GGUF_DIR="$ROOT/downloads/cpu_baselines/llama.cpp"
 TEST="$ROOT/downloads/cpu_baselines/calib/wt2_test.raw"
-LOG_DIR="$ROOT/llmdocs/cpu_kernel/verify/cpu_baseline_logs"
+LOG_DIR="$ROOT/logs/cpu_kernel/verify/cpu_baseline_logs"
 PROGRESS="$LOG_DIR/llamacpp_ppl_progress.log"
 
 MODELS=(F16 Q4_K_M Q4_0 Q3_K_M Q2_K IQ2_M IQ2_XS IQ2_XXS IQ1_S)

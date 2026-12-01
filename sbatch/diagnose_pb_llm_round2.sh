@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================================
-# diagnose_pb_llm_round2.sh — second round, Nibi LOGIN NODE.
+# diagnose_pb_llm_round2.sh - second round, Nibi LOGIN NODE.
 #
 # First round (diagnose_pb_llm_cache.sh) showed:
 #   - cache structurally OK for all 4 Qwen3 sizes
@@ -90,7 +90,7 @@ echo "that PB-LLM/gptq_pb/run.py:43 uses. If it fails here, a file is missing"
 echo "from the cache that the Section 1 scan didn't find. If it works here,"
 echo "the compute-vs-login difference is environmental."
 echo ""
-echo "Only Qwen3-0.6B and Qwen3-1.7B attempted — 4B/8B would exceed the 16 GB"
+echo "Only Qwen3-0.6B and Qwen3-1.7B attempted - 4B/8B would exceed the 16 GB"
 echo "login cgroup. 1.7B in fp16 is ~4 GB, fits."
 
 if command -v module >/dev/null 2>&1; then
@@ -168,9 +168,9 @@ echo ""
 echo "Does the 4g.40gb GRES appear anywhere?"
 if command -v sinfo >/dev/null 2>&1; then
     if sinfo -h -o "%G" 2>&1 | grep -q "4g.40gb"; then
-        echo "  YES — 4g.40gb token seen in sinfo output."
+        echo "  YES - 4g.40gb token seen in sinfo output."
     else
-        echo "  NO — 4g.40gb is NOT in any sinfo GRES spec."
+        echo "  NO - 4g.40gb is NOT in any sinfo GRES spec."
     fi
 fi
 

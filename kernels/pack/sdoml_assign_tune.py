@@ -1,4 +1,4 @@
-"""SDOML STAGE 2 — assignment relaxation (learned re-rounding) on SDOML dumps.
+"""SDOML STAGE 2 - assignment relaxation (learned re-rounding) on SDOML dumps.
 
 Port of kernels/pack/k31_assign_tune.py (the DOML stage-2) to the SDOML BASE
 container (sdoml_dump.py).  Builds on kernels/pack/sdoml_block_tune.py (stage 1,
@@ -20,17 +20,17 @@ Why zero bit cost (SDOML is STRUCTURALLY simpler than DOML here):
   slot machinery (unlike DOML's variable per-partition width): all K=4 slots are
   legal assignment candidates for every kept weight.
 
-FROZEN: the keep mask (pruned positions stay EXACTLY 0 — they are never an
+FROZEN: the keep mask (pruned positions stay EXACTLY 0 - they are never an
 assignment candidate); NG/K/R/C/block_widths; the mask_packed bytes.
 Relaxation: per KEPT weight a K=4-way softmax over its (row, 128-block)
 codebook's 4 levels.  Two forward modes chosen by a block-0 probe:
-  soft    — W = sum_k p_k * lev_k, annealed entropy hardening
+  soft    - W = sum_k p_k * lev_k, annealed entropy hardening
             (lambda(t) = reg_frac * mse_before * ramp(t)^2 over the last
             ~third of steps) so the probabilities commit;
-  hardste — forward uses the argmax one-hot, backward straight-through to the
+  hardste - forward uses the argmax one-hot, backward straight-through to the
             softmax (init loss == stage-1 state exactly, no soft->hard gap).
 An optional `pair` mode (AdaRound rectified-sigmoid between the current slot and
-its nearest-by-value alternative REAL slot — K31's winning recipe) is also
+its nearest-by-value alternative REAL slot - K31's winning recipe) is also
 ported.  Codebook `cb` is jointly tunable via the SAME fp8-e4m3 STE + relative-
 delta parameterization as stage 1 (smaller lr).  After optimization: HARD commit
 (argmax), a short levels-only re-tune (stage-1's TunedQuantLinear with the
@@ -205,10 +205,10 @@ class AssignLinear(nn.Module):
 
     levels: master = lev0 + scale*delta, fp8-e4m3 STE (stage-1 semantics).
     assignments, modes:
-      soft/hardste — logits [R, C, K] over each KEPT weight's K codebook slots
+      soft/hardste - logits [R, C, K] over each KEPT weight's K codebook slots
         (all K are legal; honest bpw is padded-K so no slot is masked). soft =
         mixture forward; hardste = argmax forward, straight-through backward.
-      pair — each KEPT weight chooses between its CURRENT slot and its nearest-
+      pair - each KEPT weight chooses between its CURRENT slot and its nearest-
         by-value alternative slot via a rectified sigmoid
         h = clamp(sigmoid(v)*(zeta-gamma_s)+gamma_s, 0, 1) (saturates EXACTLY to
         0/1 at finite v).
@@ -617,7 +617,7 @@ def main_selftest_roundtrip():
         idx_new = base_flat + codes_new.to(torch.int64)
         n_flip = int(((codes_new.to(torch.int64) != (sub.idx % K)) & mask)
                      .sum().item())
-        assert n_flip > 0, "selftest reassigned nothing — not exercising codes"
+        assert n_flip > 0, "selftest reassigned nothing - not exercising codes"
         sub.idx = idx_new                                      # repoint codes
         sbt.write_tuned_layer(atuned, sub, cb_new)             # gates a/b/c
         print(f"selftest: stage-2 write flipped {n_flip} kept codes; "
@@ -873,7 +873,8 @@ def main():
             "per-KEPT-weight K-way softmax over the block's K levels")
         + " + stage-1 delta/fp8-STE levels; hard commit + levels-only re-tune. "
           "honest bpw padded-K => bpw-neutral by construction",
-        "calib": "wikitext2 nsamples=128 seed=0 seqlen=2048 (run.py path)",
+        "calib": f"{os.environ.get('CRB_SDOML_CALIB', 'wikitext2')} nsamples=128 "
+                 f"seed={os.environ.get('CRB_SDOML_SEED', '0')} seqlen=2048 (run.py path)",
         "cb_dtype_out": "float8_e4m3fn",
         "container_gates": cmp_summary,
         "final_stream_mse": final_mse,

@@ -1,7 +1,7 @@
 import re, sys, statistics as st
 from collections import defaultdict
 
-LOG = "llmdocs/cpu_kernel_rnd/verify/p2b/combined_paired_20260716_004058.log"
+LOG = "logs/cpu_kernel_rnd/verify/p2b/combined_paired_20260716_004058.log"
 rounds = defaultdict(dict)  # (kind,type,dout,din,ny,nth) -> {round: median_ns}
 cur_round = None
 for line in open(LOG):

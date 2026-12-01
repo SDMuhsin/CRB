@@ -1,8 +1,8 @@
 import glob, os, sys, math
 import numpy as np, torch
-sys.path.insert(0,"/workspace/BiLLM2/kernels/pack")
+sys.path.insert(0,"/path/to/CRB/kernels/pack")
 import dpk_unpack
-d="/workspace/BiLLM2/downloads/doml_dumps/qwen3-0.6b/k28-hdiag-ib-g256"
+d="/path/to/CRB/downloads/doml_dumps/qwen3-0.6b/k28-hdiag-ib-g256"
 files=sorted(glob.glob(os.path.join(d,"*.dpk.safetensors")))
 # accumulate joint (partition, code) counts and per-block code-count structure
 cnt=np.zeros((3,4),dtype=np.int64)

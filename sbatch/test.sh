@@ -9,7 +9,7 @@ sbatch \
     --gpus=1 \
     --mem=12000M \
     --time=0-02:00 \
-    --chdir=/scratch/sdmuhsin/BiLLM2 \
+    --chdir=/path/to/CRB \
     --output=test-braq-facebookopt-1.3B-%N-%j.out \
     --wrap="
         export TRANSFORMERS_CACHE=\"./downloads\"

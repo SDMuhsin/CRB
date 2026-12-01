@@ -13,7 +13,7 @@ from transformers import AutoModelForCausalLM
 from datautils import get_loaders
 
 device = 'cuda:0'
-nsamples = 32  # Reduced for memory — sufficient for diagnostic comparison
+nsamples = 32  # Reduced for memory - sufficient for diagnostic comparison
 
 # Load model to CPU explicitly
 model = AutoModelForCausalLM.from_pretrained('Qwen/Qwen3-0.6B', torch_dtype=torch.float16,

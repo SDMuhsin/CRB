@@ -1,4 +1,4 @@
-"""ARC-4B improvement G2 — AWQ-style up_proj→down_proj activation prescale.
+"""ARC-4B improvement G2 - AWQ-style up_proj→down_proj activation prescale.
 
 Mechanism-driven fix for the measured root cause (see
 ARC4B_root_cause_hypothesis.md): Qwen3-4B SwiGLU intermediate channels span
@@ -110,9 +110,9 @@ def main():
             scale = ref.abs().max().clamp(min=1.0)
             worst = max(worst, ((new - ref).abs().max() / scale).item())
     print(f"function gate: worst |Δlogit|/max|logit| = {worst:.3e}", flush=True)
-    # power-of-two scales are exact in bf16 — demand near-bit-exactness
+    # power-of-two scales are exact in bf16 - demand near-bit-exactness
     if worst > 1e-6:
-        raise SystemExit(f"FOLD GATE FAILED: {worst:.3e} > 1e-6 — aborting, "
+        raise SystemExit(f"FOLD GATE FAILED: {worst:.3e} > 1e-6 - aborting, "
                          f"nothing saved")
 
     os.makedirs(args.out, exist_ok=True)

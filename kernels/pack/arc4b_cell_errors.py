@@ -1,9 +1,9 @@
-"""ARC-4B RCA — matrix-cell-level quantization error analysis.
+"""ARC-4B RCA - matrix-cell-level quantization error analysis.
 
 For each transformer-block Linear sublayer, computes per-cell error maps and
 statistics for one or two quantized containers against their correct FP
 references, weighted by measured activation statistics from two streams
-(wt2 calibration vs ARC-Easy task — see arc4b_actstats.py).
+(wt2 calibration vs ARC-Easy task - see arc4b_actstats.py).
 
 References:
   * DOML/K31 dump: reference = original FP16 weight (HF snapshot); the dump's
@@ -13,7 +13,7 @@ References:
     (post-AWQ-fold pre-clip fp32). Errors are UNFOLDED back to the original
     coordinate system via the per-column fold scale s_j recovered as the
     row-median of wref/W_fp, so both methods are compared in the same space.
-    (AWQ folding: W'[:,j] = W[:,j]*s_j, x'_j = x_j/s_j — function-preserving.)
+    (AWQ folding: W'[:,j] = W[:,j]*s_j, x'_j = x_j/s_j - function-preserving.)
 
 Per (sublayer, method, stream) this script reports (aggregate CSV):
   * cell counts and raw error energy by class (bulk/tail/salient for DOML;

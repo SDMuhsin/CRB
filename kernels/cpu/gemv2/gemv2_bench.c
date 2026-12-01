@@ -1,4 +1,4 @@
-/* P2c µbench for the v2 fused-slab GEMV — protocol mirrors kernels/cpu/bench_ik
+/* P2c µbench for the v2 fused-slab GEMV - protocol mirrors kernels/cpu/bench_ik
  * (and P2b's gemv_bench):
  *   - REAL tensors from the DPKA artifact (no synthetic weights)
  *   - cycled weight copies >= 384 MB so ny=1 streams from DRAM

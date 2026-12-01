@@ -3,7 +3,7 @@ Phase 5 Diagnostic: Eigenvalue spectrum of input Hessian H = E[XX^T] for each su
 
 Measures: what fraction of total eigenvalue mass is captured by top-r eigenvectors?
 If steep (top-30% captures >80%), SAQ (Spectral Adaptive Quantization) is viable.
-If flat, SAQ is killed — move to SMLRQ.
+If flat, SAQ is killed - move to SMLRQ.
 
 Also measures: singular value spectrum of |W| (magnitude matrix) for SMLRQ viability.
 """

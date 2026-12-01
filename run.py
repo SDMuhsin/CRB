@@ -68,10 +68,22 @@ def get_model(model_name):
             from transformers import BloomForCausalLM
             model = BloomForCausalLM.from_pretrained(model_name, torch_dtype="auto", cache_dir=downloads_dir, attn_implementation="eager")
             model.seqlen = 2048
+        elif "phi-4" in model_name.lower() or "phi-3" in model_name.lower():
+            # Phi3ForCausalLM (microsoft/Phi-4-mini-instruct): native HF class;
+            # fused qkv_proj / gate_up_proj are quantized as single linears.
+            from transformers import AutoModelForCausalLM
+            model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype="auto", cache_dir=downloads_dir, use_safetensors=True, attn_implementation="eager")
+            model.seqlen = min(model.config.max_position_embeddings, 2048)
         elif "granite" in model_name.lower():
             from transformers import AutoModelForCausalLM
             model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype="auto", cache_dir=downloads_dir, use_safetensors=True, attn_implementation="eager")
             model.seqlen = min(model.config.max_position_embeddings, 2048)
+        elif "gemma" in model_name.lower():
+            # Gemma-3 text decoder (Gemma3ForCausalLM extracted from gemma-3-4b-pt, see
+            # scripts/research/gemma3/extract_text_decoder.py). Installs the per-layer-type
+            # (sliding/global) replay fix for Catcher-style layer-wise paths.
+            from gemma3_compat import load_gemma3_text
+            model = load_gemma3_text(model_name, downloads_dir)
         else:
             raise ValueError("Unsupported model type")
         
@@ -155,7 +167,7 @@ def quant_sequential(model, dataloader, dev):
             and model.model.decoder.project_in
         ):
             model.model.decoder.project_in = model.model.decoder.project_in.to(dev)
-    elif "llama" in args.model.lower() or "danube" in args.model.lower() or "qwen" in args.model.lower() or "smollm" in args.model.lower() or "granite" in args.model.lower() or "falcon" in args.model.lower() or "helium" in args.model.lower() or "olmo" in args.model.lower():
+    elif "llama" in args.model.lower() or "danube" in args.model.lower() or "qwen" in args.model.lower() or "smollm" in args.model.lower() or "granite" in args.model.lower() or "falcon" in args.model.lower() or "helium" in args.model.lower() or "olmo" in args.model.lower() or "phi-4" in args.model.lower() or "phi-3" in args.model.lower() or "gemma" in args.model.lower():
         layers = model.model.layers
         model.model.embed_tokens = model.model.embed_tokens.to(dev)
         model.model.norm = model.model.norm.to(dev)
@@ -224,7 +236,7 @@ def quant_sequential(model, dataloader, dev):
             and model.model.decoder.project_in
         ):
             model.model.decoder.project_in = model.model.decoder.project_in.cpu()
-    elif "llama" in args.model.lower() or "danube" in args.model.lower() or "qwen" in args.model.lower() or "smollm" in args.model.lower() or "granite" in args.model.lower() or "falcon" in args.model.lower() or "helium" in args.model.lower() or "olmo" in args.model.lower():
+    elif "llama" in args.model.lower() or "danube" in args.model.lower() or "qwen" in args.model.lower() or "smollm" in args.model.lower() or "granite" in args.model.lower() or "falcon" in args.model.lower() or "helium" in args.model.lower() or "olmo" in args.model.lower() or "phi-4" in args.model.lower() or "phi-3" in args.model.lower() or "gemma" in args.model.lower():
         model.model.embed_tokens = model.model.embed_tokens.cpu()
         model.model.norm = model.model.norm.cpu()
         if hasattr(model.model, "rotary_emb"):
@@ -257,7 +269,7 @@ def quant_sequential(model, dataloader, dev):
             # Everything else stays at standard BRAQ precision.
             # Avg bitwidth: gate/up ~2 bits, attn/down ~1.1 bits → overall ~1.4 bits.
 
-            print(f"Layer {i} — GLU-aware mixed precision")
+            print(f"Layer {i} - GLU-aware mixed precision")
 
             gptq = {}
             for name in subset:
@@ -357,7 +369,7 @@ def quant_sequential(model, dataloader, dev):
                     braq_quantizer.sdoml_n_iter = int(args.sdoml_n_iter)
                 # magfit (S6 ablation): magnitude-prune-then-LMQ, no joint
                 # alternation. Sparsity is read by the magfit branch in
-                # bigptq.fasterquant. Cleanly separate from sdoml — uses a
+                # bigptq.fasterquant. Cleanly separate from sdoml - uses a
                 # different binary.py kernel (magfit_quantize) per S6 contract.
                 if args.low_quant_method == 'magfit':
                     braq_quantizer.sparsity = float(args.sparsity)
@@ -945,7 +957,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--sdoml_asymmetric",
         action="store_true",
-        help="For --low_quant_method sdoml_partition only (S9 mandate "
+        help="For --low_quant_method sdoml_partition only (asymmetric variant "
              "2026-05-03): apply SDOML's joint mask + Lloyd-Max ONLY to "
              "the bulk partition (mask1, ~69%% of columns). Mid (mask2) "
              "and salient (mask3) partitions stay fully dense (no pruning, "
@@ -963,7 +975,7 @@ if __name__ == "__main__":
              "Lloyd-Max codebook levels per row. Default 2 (K=4, 2-bit) "
              "preserves the legacy DOML operating point. Use 3 for K=8 "
              "(3-bit codebook), 4 for K=16 (4-bit codebook), or 5 for "
-             "K=32 (5-bit codebook). doml_binary ignores this — it is "
+             "K=32 (5-bit codebook). doml_binary ignores this - it is "
              "always K=2 (1-bit).",
     )
     parser.add_argument(
@@ -1146,7 +1158,7 @@ if __name__ == "__main__":
     _bpw_map = {
         'fp16': 16, 'rtn': 1.07, '2bit': 2.0, 'braq': 1.07,
         'crbog': 1.07, 'doml': 2.09, 'doml_binary': 1.07, 'ternary': 1.58,
-        # Phase 16 disambiguated tags — same numeric bpw as base
+        # Phase 16 disambiguated tags - same numeric bpw as base
         'rtn-2bit': 2.0, 'rtn-3bit': 3.0, 'rtn-4bit': 4.0,
         'gptq-2bit': 2.0, 'gptq-3bit': 3.0, 'gptq-4bit': 4.0,
     }
@@ -1162,7 +1174,7 @@ if __name__ == "__main__":
         # structural partition (G=3) → 3 codebooks per row × K levels × 16 bit.
         #   bpw = log2(K) + G*K*16/N
         # Representative N=1024 (Qwen3-0.6B hidden); larger models give
-        # slightly lower codebook overhead — the value reported here is
+        # slightly lower codebook overhead - the value reported here is
         # an upper-bound approximation.
         K_val = 2 ** int(getattr(args, "codebook_bits", 2))
         N_rep = 1024
@@ -1171,11 +1183,11 @@ if __name__ == "__main__":
         # Effective bpw under bitmap encoding (C4): K*16/N + 1 + (1-s)*log2(K).
         # We use a representative N (model.config.hidden_size if available
         # later, but at this point the model is not loaded; use a typical
-        # Qwen3-0.6B-style hidden = 1024 — bpw is dominated by the 1 + (1-s)*log2K
+        # Qwen3-0.6B-style hidden = 1024 - bpw is dominated by the 1 + (1-s)*log2K
         # term and the K*16/N codebook tail is ~0.06 bpw at K=4 N=1024).
         # Per derivation §6.1 the dominant components are the 1-bit bitmap
         # + (1-s)*log2(K) codebook indices. magfit (S6 ablation) has the
-        # SAME bitmap+codebook layout as SDOML so the bpw formula matches —
+        # SAME bitmap+codebook layout as SDOML so the bpw formula matches -
         # only the (mask, codebook) joint optimisation differs.
         s_val = float(getattr(args, "sparsity", 0.5))
         K_val = 2 ** int(getattr(args, "codebook_bits", 2))
@@ -1205,7 +1217,7 @@ if __name__ == "__main__":
             # DOML's typical 3-partition split (orders=(1,1,2), up_lim=10).
             # The salient partition is column-based (~5%), mid is element-
             # based (~26%), bulk is element-based (~69%). These are nominal
-            # — actual fractions are reported per-block in the smoke log.
+            # - actual fractions are reported per-block in the smoke log.
             frac_bulk, frac_mid, frac_sal = 0.69, 0.26, 0.05
             keep_total = (
                 frac_bulk * (1.0 - s_val) + frac_mid + frac_sal
@@ -1287,7 +1299,7 @@ if __name__ == "__main__":
         # AWQ v2 (2026-07-24, opt-in via CRB_AWQ_V2=1 IN ADDITION to
         # CRB_AWQ_ALPHA; unset -> bit-identical behavior): extend the scaling
         # to o_proj/down_proj. The inverse folds land in v_proj/up_proj OUTPUT
-        # ROWS (quantized linears, same block) — NOT in any norm — so the DPK
+        # ROWS (quantized linears, same block) - NOT in any norm - so the DPK
         # dump captures everything and restore/btune/atune need NO v2 fold.
         # Runs AFTER the v1 fold above: v2's calibration pass therefore sees
         # the v1-TRANSFORMED model, matching what will be quantized (v1 is
@@ -1360,7 +1372,7 @@ if __name__ == "__main__":
 
 
     # ------------------------------------------------------------------
-    # Standard eval suite — PPL on (args.dataset [+ extras]) + downstream
+    # Standard eval suite - PPL on (args.dataset [+ extras]) + downstream
     # benchmarks (MMLU / HellaSwag / ARC). Each result is one CSV row.
     # ------------------------------------------------------------------
     eval_flags = resolve_eval_flags(args, primary_dataset=args.dataset)
@@ -1378,6 +1390,7 @@ if __name__ == "__main__":
         eval_arc=eval_flags["eval_arc"],
         ppl_eval_seqlen=eval_flags["ppl_eval_seqlen"],
         save_title_prefix=save_title.replace("/", "_"),
+        eval_tasks=eval_flags["eval_tasks"],
     )
 
     # ------------------------------------------------------------------

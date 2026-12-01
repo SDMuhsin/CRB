@@ -1,4 +1,4 @@
-"""K5b — G-K5-2 gap investigation ("if the gap exceeds 0.1%, it is a BUG,
+"""K5b - G-K5-2 gap investigation ("if the gap exceeds 0.1%, it is a BUG,
 find it").
 
 Measured facts going in: kernel-served W2A4 PPL 218121.72 vs torch-reference
@@ -14,7 +14,7 @@ itself at collapse-scale PPL:
      PPL of the G-K5-2 torch reference model (RefA4Linear, single fp32
      GEMM) vs an equally-valid variant that computes each linear as TWO
      half-K fp32 GEMMs summed (RefA4LinearSplitK). The two are the same
-     math in different summation orders — exactly the relationship between
+     math in different summation orders - exactly the relationship between
      the kernel and the reference. If |delta|/PPL is of the same order as
      1.283e-3, the 0.1% criterion is un-meetable by ANY implementation
      pair at this PPL scale, i.e. the gap is measured to BE fp noise
@@ -34,18 +34,18 @@ itself at collapse-scale PPL:
      the same 196 sublayer inputs (W16A4). If A4 alone already collapses
      the model, the W2A4 collapse is driven by the activation scheme itself
      (the pre-registered Req-3 plainest-form risk), independent of the DOML
-     weights. DIAGNOSTIC ONLY: not a serving path, not tuning — no scheme
+     weights. DIAGNOSTIC ONLY: not a serving path, not tuning - no scheme
      parameter is changed anywhere.
 
   E4 (per-sample NLL): first 20 samples' NLLs for kernel / ref / ref-splitK
-     models — shows whether the PPL gap is diffuse noise (consistent with
+     models - shows whether the PPL gap is diffuse noise (consistent with
      chaos) or localized to specific samples (suspicious).
 
 Output: k5_logs/investigate_k52_noise.json + stdout. Exit 0 when complete
 (this is an investigation, not a gate; its verdict feeds the K5b report).
 
 Usage:
-  source /workspace/BiLLM2/env/bin/activate
+  source /path/to/CRB/env/bin/activate
   CUDA_VISIBLE_DEVICES=1 python -u kernels/serve/investigate_k52_noise.py
 """
 

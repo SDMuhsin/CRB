@@ -1,4 +1,4 @@
-/* DOML GEMV v2 — fused row-slab resident + futex-fallback sync. See header.
+/* DOML GEMV v2 - fused row-slab resident + futex-fallback sync. See header.
  *
  * Inner loop per (4-row tile, 256-column group) block:
  *   hdr   : 4 x u8 b1 segment lengths -> section pointers (3 adds); the
@@ -17,7 +17,7 @@
  *           The m bit position is SHARED by the 4 rows (salience is
  *           column-wise) and tracked once per chunk.
  *
- * All bytes of a thread's tile range form one contiguous forward stream —
+ * All bytes of a thread's tile range form one contiguous forward stream -
  * no per-row plane pointers, no b1 row-offset table, no prefetch restarts.
  *
  * Thread pool: dissemination barrier; every wait is bounded spin (plain
@@ -423,12 +423,12 @@ void doml2_slice(uint32_t ntiles, int ith, int nth, uint32_t *t0, uint32_t *t1)
 
 /* one row's (m, b1, b0) -> idx byte vector for chunk ci of the current
  * block. Locals per row via token pasting (gcc 11 spills zmm state in the
- * equivalent loops — P2b measured 3-6x). MF and ci are compile-time
+ * equivalent loops - P2b measured 3-6x). MF and ci are compile-time
  * constants (the 4-chunk loop is fully unrolled so 32*n + 8*ci folds into
  * the addressing immediates and per-row pointers stay out of GPRs).
  * b1 walks via an absolute bit cursor bq = ptr*8 + bit (P2b trick: one live
  * register per row instead of pointer + offset).
- * idx build: maskz(b0,1) OR3 maskz(b1,2) OR3 mask_mov(v8s, m, 4) — the
+ * idx build: maskz(b0,1) OR3 maskz(b1,2) OR3 mask_mov(v8s, m, 4) - the
  * m-term merges into the chunk-shared s-term (m AND s == 0 invariant),
  * saving the separate OR. */
 #define IDX2_ROW(n, ci, MF)                                                   \
@@ -560,7 +560,7 @@ i8_tile_g(const Doml2W *w, const DomlQx *qx, float *y, uint32_t t,
 
 /* [TP17] Split the two MF variants into separate NOINLINE functions.
  * Both were inlined into one body: objdump measured 1322 instructions for
- * doml2_gemv_i8_tiles, i.e. ~41 per (row,chunk) — and the loop is ISSUE-bound
+ * doml2_gemv_i8_tiles, i.e. ~41 per (row,chunk) - and the loop is ISSUE-bound
  * (4.3 IPC of a 5-wide machine, TP17 §2b), so the dead variant's code is pure
  * front-end pressure (Ice Lake DSB is 4K uops; the hot loop should stay in it).
  * m_full is false for every shipped tensor, so MF=1 is cold code.
@@ -678,7 +678,7 @@ void doml2_gemv_fp_tiles(const Doml2W *w, const float *xperm, float *y,
 #define POOL2_ROUNDS 6 /* ceil(log2(POOL2_MAX)) */
 
 /* Wait protocol: the signal side is a PLAIN release store (identical cost to
- * the P2b pure-spin pool — no RMW, no wake syscall, so a late thread cannot
+ * the P2b pure-spin pool - no RMW, no wake syscall, so a late thread cannot
  * start a syscall storm). The wait side spins bounded (plain loads, then
  * _mm_pause), then sleeps in a TIMED futex wait: a signal that races the
  * sleep entry is caught by the futex value check (EAGAIN), a signal that
@@ -687,7 +687,7 @@ void doml2_gemv_fp_tiles(const Doml2W *w, const float *xperm, float *y,
  * co-tenant preemption), where sleeping frees the core / HT sibling instead
  * of death-spiraling. Epoch compares are wraparound-safe. */
 /* Slot word = (epoch << 1) | sleep-bit. Signal = xchg (clears the sleep bit,
- * observes it atomically) + FUTEX_WAKE only if a sleeper registered — the
+ * observes it atomically) + FUTEX_WAKE only if a sleeper registered - the
  * hot path never syscalls. Wait = bounded spin, then register the sleep bit
  * and TIMED futex wait (the timeout is a lost-wake backstop; wakes normally
  * arrive in ~us, so after a sleep event the next rounds fall back inside the
@@ -759,7 +759,7 @@ struct Doml2Pool {
  * DOML2_PIN=node: thread t -> ALL CPUs of its NUMA node (node0 = even CPUs,
  * node1 = odd). Same node assignment as cpu mode, so per-node first-touch
  * placement is unchanged; the scheduler is free to dodge co-tenant-occupied
- * cores inside the node. Rationale (P2d, PI-measured): with exact pinning a
+ * cores inside the node. Rationale (P2d, measured): with exact pinning a
  * co-tenant at ~16% busy on ONE pinned core gates every barrier on that
  * straggler (9.5 -> 11.3+ us at 24t, = 9.5/(1-0.16)); ik's unpinned omp
  * threads migrate around the hot core under the same load. */
@@ -782,7 +782,7 @@ static void pool2_pin(int t)
 }
 
 /* Radix-4 dissemination: round k, thread i signals i + j*4^k (j = 1..3) and
- * waits on its 3 (round, j) slots — ceil(log4 n) rounds (24t: 3 rounds vs 5
+ * waits on its 3 (round, j) slots - ceil(log4 n) rounds (24t: 3 rounds vs 5
  * binary; measured ~2x cheaper). Thread t is pinned to CPU t (node = t & 1),
  * so even distances stay on-socket; the j-loop signals all partners before
  * any wait, letting the cross-socket hops overlap. Monotone epoch compares
@@ -935,7 +935,7 @@ void doml2_steal_gemv(Doml2Steal *ws, int parity, int chunk, const Doml2W *w,
         }
     }
     /* re-arm the OTHER parity for the next call BEFORE the caller's
-     * completion barrier — race-free double buffering */
+     * completion barrier - race-free double buffering */
     uint32_t t0, t1;
     doml2_slice(ntiles, ith, nth, &t0, &t1);
     (void)t1;

@@ -1,11 +1,11 @@
-"""K5a step 3 — MODEL-SCALE memory measurement of the Marlin INT4 baseline.
+"""K5a step 3 - MODEL-SCALE memory measurement of the Marlin INT4 baseline.
 
 This produces the Req-1 comparator bar that the DPK-served model (K5b) must
 beat: peak GPU memory of Qwen3-0.6B served end-to-end with the patched
 Marlin W4A16 kernel in all 196 quantized sublayers (sym INT4 g=128,
 G-A/G-B-gated artifacts).
 
-Protocol (llmdocs/cuda_kernel/00_OBJECTIVE_AND_REQUIREMENTS.md: Req 1 is
+Protocol (Req 1 is
 checked with torch.cuda.max_memory_allocated + nvidia-smi cross-check):
 
   a. WEIGHTS-RESIDENT: with a clean allocator (assert memory_allocated()==0
@@ -14,12 +14,12 @@ checked with torch.cuda.max_memory_allocated + nvidia-smi cross-check):
      split (Marlin B / Marlin s / Marlin workspace / bf16 embeddings+lm_head
      (tied) / norms / other buffers) reconciled against the allocated total.
   b. FORWARD PEAK: one WikiText-2 batch (batch 1, seqlen 2048) full-model
-     forward; peak delta + absolute. Repeated 3x after 1 warmup — the three
+     forward; peak delta + absolute. Repeated 3x after 1 warmup - the three
      peaks MUST be identical (deterministic allocator). Then the FULL PPL
-     eval loop (resident, protocol accounting) with its own peak — this also
+     eval loop (resident, protocol accounting) with its own peak - this also
      yields the served-model PPL headline number.
   c. nvidia-smi cross-check for states (a) and (b) (per-process rows; a
-     foreign process may hold memory on the same physical GPU — reported,
+     foreign process may hold memory on the same physical GPU - reported,
      not hidden).
   d. Determinism: the 3 repeated forward peaks are asserted identical.
 
@@ -32,7 +32,7 @@ Exit 0 only if the run is complete, gates were consumed (G-A + G-B markers
 present), and the determinism assertion holds.
 
 Usage:
-  source /workspace/BiLLM2/env/bin/activate
+  source /path/to/CRB/env/bin/activate
   CUDA_VISIBLE_DEVICES=1 python -u kernels/serve/measure_marlin_baseline.py
 """
 
@@ -126,7 +126,7 @@ def main():
     gates = {"gate_A_marker": os.path.exists(GATE_A_MARKER),
              "gate_B_marker": os.path.exists(GATE_B_MARKER)}
     if not args.skip_gate_check and not all(gates.values()):
-        raise SystemExit(f"correctness gates not passed yet: {gates} — run "
+        raise SystemExit(f"correctness gates not passed yet: {gates} - run "
                          "verify_marlin_pack.py and verify_marlin_model.py first")
 
     dev = torch.device("cuda:0")

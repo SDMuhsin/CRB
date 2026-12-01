@@ -26,7 +26,7 @@ for dataset in wikitext2 ptb; do
                     --gpus=1 \
                     --mem=32000M \
                     --time=1-00:00 \
-                    --chdir=/scratch/sdmuhsin/BiLLM2 \
+                    --chdir=/path/to/CRB \
                     --output=${technique}-${model_filename}-${dataset}-corr0.1-lam${lam}-%N-%j.out \
                     --wrap="
                         export TRANSFORMERS_CACHE=\"./downloads\"
@@ -59,7 +59,7 @@ for dataset in wikitext2 ptb; do
                     --gpus=1 \
                     --mem=32000M \
                     --time=1-00:00 \
-                    --chdir=/scratch/sdmuhsin/BiLLM2 \
+                    --chdir=/path/to/CRB \
                     --output=${technique}-${model_filename}-${dataset}-corr${corr}-lam1e-5-%N-%j.out \
                     --wrap="
                         export TRANSFORMERS_CACHE=\"./downloads\"

@@ -1,19 +1,19 @@
 #!/bin/bash
-# Joint pruning+PTQ baseline grid (JSQ-wo / SLiM) — local MIG fan-out driver.
+# Joint pruning+PTQ baseline grid (JSQ-wo / SLiM) - local MIG fan-out driver.
 #
 # Usage: joint_baselines_grid.sh <slice-uuid> <jobfile>
 #   jobfile lines: <HF-model> <method> <sparsity> <nbits>
 # Runs each line sequentially on the slice with the paper-parity protocol
 # (calib c4 x 128 @ 2048, seed 0, full eval). Per-run log + per-run CSV under
 # $LOGDIR; appends "eval rc=<rc> <tag>" lines to $LOGDIR/pipe_joint-baselines.drv
-# (markers that don't pre-exist — watcher-safe).
+# (markers that don't pre-exist - watcher-safe).
 set -u
 cd "$(dirname "$0")/../.."
 source scripts/env/env_common.sh
 
 SLICE="$1"
 JOBFILE="$2"
-LOGDIR=${LOGDIR:-/scratch/ckp908/crb/logs/rerun}
+LOGDIR=${LOGDIR:-/path/to/scratch/logs/rerun}
 DRV="$LOGDIR/pipe_joint-baselines.drv"
 mkdir -p "$LOGDIR"
 

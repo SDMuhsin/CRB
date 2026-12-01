@@ -6,7 +6,7 @@ weights are identified by the `s` bitmap; padding columns are neutral). This
 tool measures the HONEST packed size by replacing that plane with a
 round-trip-verified lossless entropy code of the actual non-salient membership
 bits, while keeping every OTHER stream (b0, b1, codebooks, salient bitmap) at
-its real packed byte size — those are already proven bitwise-exact by
+its real packed byte size - those are already proven bitwise-exact by
 dpk_verify. The 2-bit codes (b0/b1) are kept at the full 2.0 bpw: they are
 near-uniform (H(code|part) ~ 1.95) and ~incompressible, so we do NOT claim any
 code-entropy saving.
@@ -48,7 +48,7 @@ def main():
     for fp in files:
         tensors, meta = dpk_unpack.load_container(fp, "cpu")
         if meta.get("mmode") != "element":
-            raise SystemExit(f"{fp}: mmode={meta.get('mmode')} — this tool "
+            raise SystemExit(f"{fp}: mmode={meta.get('mmode')} - this tool "
                              f"measures element-membership containers")
         R, C, C_orig = meta["R"], meta["C"], meta["C_orig"]
         total_w += R * C_orig

@@ -1,0 +1,14 @@
+diff --git a/lib/linear/quantized_linear.py b/lib/linear/quantized_linear.py
+index 9d0ba89..f005adf 100644
+--- a/lib/linear/quantized_linear.py
++++ b/lib/linear/quantized_linear.py
+@@ -129,7 +129,8 @@ class QuantizedLinear(nn.Module):
+                     len(self.SU),
+                     len(self.SV),
+                     self.Qidxs_list,
+-                    self.had_left_T.T.contiguous(),
++                    # [CRB B1] had_left_T is None when in_features is a power of 2 (K_left == 1)
++                    self.had_left_T.T.contiguous() if self.had_left_T is not None else None,
+                     self.had_right,
+                     self.K_left,
+                     self.K_right,

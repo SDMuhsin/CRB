@@ -26,7 +26,7 @@ implementation: upstream uses `sklearn.cluster.KMeans` (CPU) inside a
 after the model is resident in memory (measured: 115 s per sublayer on
 Qwen3-0.6B). We instead run Lloyd's algorithm directly on GPU, fully
 vectorised across all rows of a weight matrix, with the paper's uniform-
-linspace initialization (Table 15 ablation — uniform beats k-means++).
+linspace initialization (Table 15 ablation - uniform beats k-means++).
 Semantics are identical: same objective (weighted Euclidean with
 sample_weight = diag(Hinv)^(-p)), same init, same convergence test,
 same max_iter=100, tol=1e-6.
@@ -70,14 +70,14 @@ def leanquant_row_kmeans(W, sample_weight, K, max_iter=100, tol=1e-6):
     `/tmp/leanquant_source/lean_quantizer.py:22-32` but vectorised across
     rows on GPU instead of sklearn+multiprocessing. Init uses uniform
     linspace between row-wise min/max (paper's "uniformly spaced grid
-    initialization", Appendix A / Table 15 — outperforms k-means++ at
+    initialization", Appendix A / Table 15 - outperforms k-means++ at
     low bit-width). Lloyd's algorithm, weighted by sample_weight (shared
     across all rows: sample_weight[i] = diag(Hinv)[i]^(-p), so the same
     weight profile applies to every row's clustering).
 
     Args:
         W: (rows, cols) float32 tensor on GPU.
-        sample_weight: (cols,) float32 tensor on GPU — non-negative weights.
+        sample_weight: (cols,) float32 tensor on GPU - non-negative weights.
         K: number of clusters (2^nbits).
         max_iter: Lloyd's iteration cap (sklearn default 100).
         tol: relative inertia change convergence threshold (sklearn default 1e-4;
@@ -137,7 +137,7 @@ def leanquant_row_kmeans(W, sample_weight, K, max_iter=100, tol=1e-6):
         centroids = new_centroids
         prev_inertia = inertia
 
-    # Return centroids sorted ascending per row — makes downstream argmin
+    # Return centroids sorted ascending per row - makes downstream argmin
     # deterministic and matches what sklearn's KMeans returns after sorting
     # (sklearn returns unordered, but LeanQuant later uses argmin over centroids
     # which is order-invariant. Sorting is just cosmetic / reproducibility).
@@ -694,7 +694,7 @@ def main():
         help="Calibration sequence length (default: model.seqlen)",
     )
 
-    # Downstream eval — flags added via add_eval_cli (defines --full_eval,
+    # Downstream eval - flags added via add_eval_cli (defines --full_eval,
     # --eval_extra_ppl, --ppl_eval_seqlen, --eval_arc, --eval_mmlu, --eval_hellaswag).
     sys.path.insert(
         0,

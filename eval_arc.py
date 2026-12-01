@@ -68,7 +68,7 @@ def format_arc_question(question, choices_text):
 
 
 @torch.no_grad()
-def eval_arc(model, model_name, dev, save_title='UNNAMED_ARC'):
+def eval_arc(model, model_name, dev, save_title='UNNAMED_ARC', eval_split='test'):
     """
     Evaluate a model on ARC (AI2 Reasoning Challenge).
 
@@ -89,7 +89,7 @@ def eval_arc(model, model_name, dev, save_title='UNNAMED_ARC'):
 
     for split_name in ["ARC-Easy", "ARC-Challenge"]:
         print(f"\n  Evaluating {split_name} ...")
-        dataset = load_dataset("allenai/ai2_arc", split_name, split="test",
+        dataset = load_dataset("allenai/ai2_arc", split_name, split=eval_split,
                                cache_dir=_DATASETS_CACHE)
 
         correct = 0
@@ -142,6 +142,7 @@ def eval_arc(model, model_name, dev, save_title='UNNAMED_ARC'):
                     best_score = score
                     best_idx = j
 
+            import per_item as _pi; _pi.record(split_name + '_' + eval_split, i, int(best_idx == gt_idx))
             if best_idx == gt_idx:
                 correct += 1
             total += 1
@@ -150,6 +151,7 @@ def eval_arc(model, model_name, dev, save_title='UNNAMED_ARC'):
                 print(f"    [{i+1}/{len(dataset)}] Running accuracy: {correct/total:.4f}")
 
         accuracy = correct / total
+        import per_item as _pi; _pi.flush(split_name + '_' + eval_split)
         print(f"  {split_name} accuracy: {accuracy:.4f} ({correct}/{total})")
         all_results[split_name] = {
             "accuracy": accuracy,

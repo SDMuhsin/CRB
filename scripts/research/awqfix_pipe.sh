@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # AWQ pipeline WITH round-trip fix + early raw-restore gate.
 # args: slice HF lambda DD batch schunk alpha
-set +e; cd /workspace/CRB || exit 1
+set +e; cd /path/to/CRB || exit 1
 source ./scripts/env/env_common.sh >/dev/null 2>&1
 export CUDA_VISIBLE_DEVICES="$1"; export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 HF="$2"; LAM="$3"; DD="$4"; BATCH="${5:-8}"; SCHUNK="${6:-8}"; ALPHA="$7"
-LOG=/scratch/ckp908/crb/logs/rerun; tag=$(basename "$DD"); D="$LOG/pipe_${tag}.drv"
+LOG=/path/to/scratch/logs/rerun; tag=$(basename "$DD"); D="$LOG/pipe_${tag}.drv"
 echo "### AWQFIX $tag START $(date '+%H:%M:%S') alpha=$ALPHA batch=$BATCH ###" >> "$D"
 # 1. build (saves awq_scales.safetensors via the fix)
 CRB_AWQ_ALPHA="$ALPHA" python -u kernels/pack/doml_group_refit.py --run --model "$HF" --g 256 \

@@ -2,7 +2,7 @@
 
 Every kernel benchmark in this project (INT4 baselines, DOML W2A4 kernels,
 end-to-end model runs) MUST use these helpers so that numbers are comparable
-across milestones. See llmdocs/cuda_kernel/00_OBJECTIVE_AND_REQUIREMENTS.md:
+across milestones. Requirements:
 Requirement 1 is checked with torch.cuda.max_memory_allocated(); this module
 is the single implementation of that check.
 

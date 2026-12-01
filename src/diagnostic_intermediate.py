@@ -5,8 +5,8 @@ weight matrices, per layer and sublayer.
 
 Generates:
   - results/intermediate_quantities_opt1.3b.json  (raw data)
-  - llmdocs/paper/v3_revision_1/intermediate_analysis.pdf  (camera-ready plot)
-  - llmdocs/paper/v3_revision_1/intermediate_analysis.png  (visual verification)
+  - logs/paper/v3_revision_1/intermediate_analysis.pdf  (camera-ready plot)
+  - logs/paper/v3_revision_1/intermediate_analysis.png  (visual verification)
 """
 
 import json
@@ -224,7 +224,7 @@ def main():
     fig.tight_layout(pad=0.5)
 
     pdf_path = os.path.join(
-        PROJECT_ROOT, "llmdocs", "paper", "v3_revision_1", "intermediate_analysis.pdf"
+        PROJECT_ROOT, "logs", "paper", "v3_revision_1", "intermediate_analysis.pdf"
     )
     png_path = pdf_path.replace(".pdf", ".png")
 

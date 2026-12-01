@@ -15,7 +15,7 @@ happens in stage-1 block-tune.
 
 Refit algorithm (per layer, per row, per `groupsize`-col group):
   * collect that row's KEPT weights within the group (values present in the
-    source container's wq at kept positions — the container has no FP originals,
+    source container's wq at kept positions - the container has no FP originals,
     so we re-quantize the existing quantized levels into a coarser per-group
     codebook; output-aware tuning recovers the quality lost to coarsening);
   * fit ONE K-level Lloyd-Max codebook over those kept values (init at
@@ -39,7 +39,7 @@ GATES (hard-fail, per layer):
       256 => NG_128 even => every group is two whole 128-blocks, NO lone block).
       If C % groupsize != 0 the layer is REPORTED and REFUSED (never silently
       handled) so a lone-block model is caught loudly.
-  n_kept is unchanged (mask frozen) — asserted.
+  n_kept is unchanged (mask frozen) - asserted.
 
 Usage:
   synthetic selftest (no GPU, no real dump):
@@ -114,7 +114,7 @@ def refit_layer_tensors(wq, mask, K, groupsize, n_iter, device):
     [R, NG_new, K], block_widths). Pure re-quantization to per-`groupsize`
     codebooks; mask frozen (pruned stay 0)."""
     R, C = wq.shape
-    assert C % groupsize == 0, (C, groupsize)          # gate (c) — no lone block
+    assert C % groupsize == 0, (C, groupsize)          # gate (c) - no lone block
     NG_new = C // groupsize
     wq = wq.to(device)
     mask = mask.to(device)
@@ -150,7 +150,7 @@ def refit_one_file(src_path, out_dir, groupsize, n_iter, device):
     if C % groupsize != 0:
         raise RuntimeError(
             f"{os.path.basename(src_path)}: C={C} not divisible by groupsize="
-            f"{groupsize} (would need a lone short block) — REFUSED")
+            f"{groupsize} (would need a lone short block) - REFUSED")
 
     wq_new, cb_new, block_widths = refit_layer_tensors(
         wq, mask, K, groupsize, n_iter, device)
@@ -262,7 +262,7 @@ def main_selftest():
               f"{rec['NG_new']} kept={rec['n_kept']}", flush=True)
 
         out_path = os.path.join(out, "selftest.layer.sdpk.safetensors")
-        # reload via sdoml_dump.load_layer (bf16 cb path) — must satisfy the
+        # reload via sdoml_dump.load_layer (bf16 cb path) - must satisfy the
         # loader the tuners use, and be group-general.
         wq2, mask2, cb2, meta2 = sdoml_dump.load_layer(out_path)
         assert meta2["groupsize"] == 256 and meta2["NG"] == C // 256

@@ -1,11 +1,11 @@
-"""bench_dpk_gemv.py — DPK W2A4 bucket-popcount GEMV (M=1) vs the Marlin INT4 baseline.
+"""bench_dpk_gemv.py - DPK W2A4 bucket-popcount GEMV (M=1) vs the Marlin INT4 baseline.
 
 For each Qwen3-relevant shape (K=infeatures=C, N=outfeatures=R) and codebook
 group size g in {128, 512, C}:
   1. Generates spec-conformant synthetic DPK artifacts (kernels/cuda/gen_synthetic.py,
      realistic variant: f3 ~ 0.21 column-salient bitmap per 128-block).
   2. CERTIFIES correctness first (exact-integer S/N vs reference + bf16 output
-     check) — numbers are only reported for a kernel that passes its gates.
+     check) - numbers are only reported for a kernel that passes its gates.
   3. Measures: resident packed weight bytes -> bpw (actual tensor bytes),
      peak CUDA memory delta during the call (measure_peak; must be ~= the
      output tensor: NO hidden workspaces), latency (time_kernel).
@@ -14,13 +14,13 @@ group size g in {128, 512, C}:
 
 REQUIREMENT-1 CHECK at matmul scale: packed weight bytes < Marlin weight bytes
 must hold for every g >= 256 config. g=128 exceeding Marlin (4.5 vs 4.125 bpw)
-is EXPECTED — Finding K0-1: the existing S-A artifacts' codebook granularity
+is EXPECTED - Finding K0-1: the existing S-A artifacts' codebook granularity
 is too fine; g=128 is served as a correctness bootstrap only. It is reported
 as expected-fail, never hidden.
 
 Run:
-  source /workspace/BiLLM2/env/bin/activate
-  CUDA_VISIBLE_DEVICES=0 python /workspace/BiLLM2/kernels/bench/bench_dpk_gemv.py
+  source /path/to/CRB/env/bin/activate
+  CUDA_VISIBLE_DEVICES=0 python /path/to/CRB/kernels/bench/bench_dpk_gemv.py
 """
 
 import json
@@ -42,7 +42,7 @@ from gen_synthetic import gen_case  # noqa: E402
 
 SEED = 0
 DEV = torch.device("cuda:0")
-# (K=C infeatures, N=R outfeatures) — same shapes as the INT4 baseline.
+# (K=C infeatures, N=R outfeatures) - same shapes as the INT4 baseline.
 SHAPES = [(1024, 1024), (2048, 2048), (4096, 4096), (4096, 14336)]
 GROUPS = [128, 512, "C"]
 MARLIN_JSON = os.path.join(_THIS, "results_int4_baseline.json")

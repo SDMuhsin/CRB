@@ -4,10 +4,10 @@
 five planes (`b0` / packed `b1` / packed `m` / `s` / 10-slot fp8 `cb`)
 directly. Two value paths:
 
-* **fp** — container-exact: fp8→bf16 (exact widening) → fp32 FMA. Only the
+* **fp** - container-exact: fp8→bf16 (exact widening) → fp32 FMA. Only the
   accumulation order differs from the reference decode (gate: max rel err
   ≤ 2e-5 vs fp64 reference).
-* **i8** — per-(row,group) on-the-fly quantization of the ≤10 levels to
+* **i8** - per-(row,group) on-the-fly quantization of the ≤10 levels to
   u8 + fp32 scale, activations int8 per 256-group, `vpdpbusd`, per-(row,group)
   fixup. Carries level+activation rounding (~0.7% RMS class, reported by the
   gate with a breakdown).
@@ -21,7 +21,7 @@ mf are both benchmarked; outputs are bitwise identical (gate G-MFULL).
 ## Build
 
 ```
-cd /workspace/BiLLM2
+cd /path/to/CRB
 make -C kernels/cpu          # builds tests/dpka_test, gemv/gemv_test, gemv/gemv_bench
 ```
 
@@ -67,17 +67,17 @@ Options: `--layer L` (default 0: which layer's real tensor to use),
 `--artifact PATH`.
 
 Env knobs (bake-off; defaults are the shipped configuration):
-`DOML_TILE_FP` / `DOML_TILE_I8` ∈ {1,2,4} — row-tile height (default 4).
+`DOML_TILE_FP` / `DOML_TILE_I8` ∈ {1,2,4} - row-tile height (default 4).
 
 ### Citable-run protocol (numbers only from logs)
 
 ```
-cd /workspace/BiLLM2
+cd /path/to/CRB
 ./kernels/cpu/roofline/hog 102400        # page-cache purge (~75 s) so first-touch places node-local
 uptime                                    # 1-min load must be <= 1
 pgrep -f 'bench_ik|python|hog'            # must be empty
 nohup ./kernels/cpu/gemv/gemv_bench --sweep \
-  > llmdocs/cpu_kernel_rnd/verify/p2b/sweep_$(date +%Y%m%d_%H%M%S).log 2>&1 &
+  > logs/cpu_kernel_rnd/verify/p2b/sweep_$(date +%Y%m%d_%H%M%S).log 2>&1 &
 ```
 
 Every log carries LOADAVG at start of each config (the bench prints a

@@ -1,4 +1,4 @@
-/* DOML GEMV decode microkernel (P2b) — consumes the R-B resident planes
+/* DOML GEMV decode microkernel (P2b) - consumes the R-B resident planes
  * (b0 / packed b1 / packed m / s / 10-slot fp8 cb) DIRECTLY.
  *
  * Two value paths (P2B_DESIGN_BRIEF.md):
@@ -34,7 +34,7 @@
  * packed slab (doml_gemv_pack_*) so that (a) every plane has tail slack for
  * the 16-byte unaligned bit-stream loads and (b) each thread's row slice can
  * be first-touched on its own NUMA node. Byte layouts are IDENTICAL to
- * DpkaResB (P1) — the kernel consumes the R-B format, not a re-encoding. */
+ * DpkaResB (P1) - the kernel consumes the R-B format, not a re-encoding. */
 typedef struct {
     uint32_t R, C, NG, g, n_sal;
     uint32_t m_pitch;          /* ceil((C - n_sal)/8) bytes per row; C/8 in
@@ -42,7 +42,7 @@ typedef struct {
     uint32_t m_full;           /* 0: packed non-salient m bits (pure R-B);
                                   1: m expanded at pack time to the full
                                   R*C/8 bit plane (container-identical to
-                                  the R-A m plane) — kills the per-chunk
+                                  the R-A m plane) - kills the per-chunk
                                   m bit-stream walk at +0.213 bpw streamed  */
     const uint8_t  *b0;        /* R * C/8 full bit plane                     */
     const uint8_t  *b1;        /* packed non-bulk bits, row-byte-aligned     */
@@ -57,7 +57,7 @@ typedef struct {
  * doml_gemv_slab_bytes() returns the size to allocate; doml_gemv_pack_init()
  * fills *w with pointers into slab and copies the SHARED small sections
  * (s, b1_rowoff); doml_gemv_pack_rows() copies rows [r0,r1) of b0/m/cb and
- * the b1 byte range — call it FROM THE PINNED THREAD that will later read
+ * the b1 byte range - call it FROM THE PINNED THREAD that will later read
  * those rows so first-touch places them node-local. */
 size_t doml_gemv_slab_bytes(const DpkaResB *rb, int m_full);
 void   doml_gemv_pack_init(const DpkaResB *rb, uint8_t *slab, DomlGemvW *w,
@@ -66,7 +66,7 @@ void   doml_gemv_pack_rows(const DpkaResB *rb, const DomlGemvW *w,
                            uint32_t r0, uint32_t r1);
 
 /* Contiguous row slice of thread ith among nth (same split used for
- * first-touch and for compute — keep them consistent). */
+ * first-touch and for compute - keep them consistent). */
 void doml_gemv_slice(uint32_t R, int ith, int nth, uint32_t *r0, uint32_t *r1);
 
 /* ---------------------------------------------------------- activations --- */
@@ -101,7 +101,7 @@ void doml_gemv_i8_rows(const DomlGemvW *w, const DomlQx *qx, float *y,
 
 /* ------------------------------------------------------------ thread pool - */
 /* Minimal pinned pool: thread t runs on CPU t (node0 = even CPUs, node1 =
- * odd — the roofline/bench_ik convention). Caller participates as ith=0. */
+ * odd - the roofline/bench_ik convention). Caller participates as ith=0. */
 typedef struct DomlPool DomlPool;
 DomlPool *doml_pool_create(int nth);
 void      doml_pool_run(DomlPool *p, void (*fn)(void *, int, int), void *arg);

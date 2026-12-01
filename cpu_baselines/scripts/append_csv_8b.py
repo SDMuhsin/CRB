@@ -27,7 +27,7 @@ import subprocess
 from datetime import datetime, timezone
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-LOG_DIR = os.path.join(ROOT, "llmdocs/cpu_kernel/verify/cpu_baseline_logs")
+LOG_DIR = os.path.join(ROOT, "logs/cpu_kernel/verify/cpu_baseline_logs")
 ML_GGUF_DIR = os.path.join(ROOT, "downloads/cpu_baselines/llama.cpp")
 IK_GGUF_DIR = os.path.join(ROOT, "downloads/cpu_baselines/ik_llama.cpp")
 CSV_PATH = os.path.join(ROOT, "cpu_baselines/results/cpu_baseline_results.csv")

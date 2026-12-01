@@ -81,7 +81,7 @@ for layer_idx in sample_layers:
             mu2_abs_mean = mu2[valid_rows].abs().mean().item()
             alpha1_mean = alpha1[valid_rows].mean().item()
 
-            # Compute mean(sign(centered)) — the skewness indicator
+            # Compute mean(sign(centered)) - the skewness indicator
             B1_mean = (B1 * mask_f).sum(dim=1) / d_safe
             B1_mean_abs = B1_mean[valid_rows].abs().mean().item()
 

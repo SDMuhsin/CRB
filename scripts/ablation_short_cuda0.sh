@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Partition × Codebook-bits ablation — SHORT (1h smoke test) — GPU 0.
+# Partition × Codebook-bits ablation - SHORT (1h smoke test) - GPU 0.
 #
 # Runs 2 cells sequentially on cuda:0:
 #   1. Qwen3-0.6B  partition=1  codebook_bits=2  (K=4, single-codebook DOML)
-#   2. Qwen3-0.6B  partition=3  codebook_bits=2  (K=4, structural-partition DOML — paper baseline)
+#   2. Qwen3-0.6B  partition=3  codebook_bits=2  (K=4, structural-partition DOML - paper baseline)
 #
 # Each cell: full quantization + 7-task eval (3 PPL + 4 downstream).
 # Expected wall time: ~32 min/cell × 2 = ~65 min total.
 #
 # Output:
-#   results/partition_K_ablation_qwen3_06b_short.csv    (CSV — separate from main paper matrix)
+#   results/partition_K_ablation_qwen3_06b_short.csv    (CSV - separate from main paper matrix)
 #   logs/partition_K_ablation_short/cuda0_*.log         (per-cell logs + master log)
 #
 # Usage:
 #   nohup bash scripts/ablation_short_cuda0.sh > logs/partition_K_ablation_short/cuda0_master.log 2>&1 &
 #
 # Existing main paper CSVs are NOT touched. Patch in run.py adds the new
-# 'doml-p1' tag for partition=1 only — default partition=3 still emits the
+# 'doml-p1' tag for partition=1 only - default partition=3 still emits the
 # legacy 'doml' tag with bpw=2.09.
 
 set -euo pipefail
@@ -59,7 +59,7 @@ for cell in "${CELLS[@]}"; do
     if [[ -f "$CSV" ]]; then
         n=$(awk -F, -v m="$MODEL" -v t="$TAG" -v s="$SEED" '$2==m && $3==t && $8==s {c++} END{print c+0}' "$CSV" 2>/dev/null || echo 0)
         if [[ "$n" -ge 7 ]]; then
-            echo "[cuda${GPU_ID}] $(date +%H:%M:%S) SKIP $TAG on $MODEL — already has $n rows"
+            echo "[cuda${GPU_ID}] $(date +%H:%M:%S) SKIP $TAG on $MODEL - already has $n rows"
             continue
         fi
     fi

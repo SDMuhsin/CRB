@@ -1,4 +1,4 @@
-"""K2 deliverable 3 — reference W2A4 GEMV implementations + G3 gate runner.
+"""K2 deliverable 3 - reference W2A4 GEMV implementations + G3 gate runner.
 
 Two independent references over the DPK container (doc 02):
 
@@ -12,7 +12,7 @@ Activation format (doc 02 §4): x_hat = clamp(round(x/a_s), -8, 7) + 8 stored
 as unsigned nibbles, 8 per u32, u32[ceil(C/8)], fp32 scalar scale a_s.
 Nibble order: nibble j%8 of word j/8 occupies bits 4*(j%8)..4*(j%8)+3
 (LSB-first, consistent with the §2a plane bit order; §4 does not state the
-nibble order explicitly — flagged as a spec ambiguity in the K2 report).
+nibble order explicitly - flagged as a spec ambiguity in the K2 report).
 Padded columns (>= C_orig) carry x_hat = 8 (x = 0; §3 padding trick).
 
 G3 protocol (CLI): on >= 8 diverse sublayers, over 5 random A4 seeds + 3 edge
@@ -22,7 +22,7 @@ vectors (all x_hat = 0 / 15 / 8):
         rel_norm = max_i |b_i - a_i| / ||a||_inf         < 1e-5
     Rationale (measured, see K2 report): on cancelled output elements
     (|a_i| << ||a||_inf) the strict elementwise ratio measures (a)'s OWN
-    fp32 summation rounding, not (b)'s correctness — (b)'s integer inner
+    fp32 summation rounding, not (b)'s correctness - (b)'s integer inner
     sums are exact, and (b) is empirically closer to the fp64 truth than
     (a) at exactly those elements. Strict elementwise rel (floor 1e-30)
     and a floored variant (floor 1e-8*||a||_inf) are also reported.
@@ -137,14 +137,14 @@ def gemv_bucket(tensors, meta, xhat_words, a_s, dtype=torch.float32):
     b1 = dpk_unpack.expand_plane(tensors["b1"], C)
 
     code = b0.to(torch.int64) + 2 * b1.to(torch.int64)       # [R, C]
-    # partition index per doc 02 §3 — element mmode (s+m planes) or column
+    # partition index per doc 02 §3 - element mmode (s+m planes) or column
     # mmode (colmem, K2.6); shared normative helper in dpk_unpack.
     part = dpk_unpack.part_matrix(tensors, meta)
     gidx = (torch.arange(C, device=dev, dtype=torch.int64) // g).unsqueeze(0)
     bucket = (gidx * 3 + part) * 4 + code                    # [R, C] 0..NG*12-1
 
     xh = unpack_a4(xhat_words, C).to(dev)                    # [C] int64 0..15
-    # integer S_hat[p][k], N[p][k] per (row, group) — exact
+    # integer S_hat[p][k], N[p][k] per (row, group) - exact
     S = torch.zeros(R, NG * 12, dtype=torch.int64, device=dev)
     S.scatter_add_(1, bucket, xh.unsqueeze(0).expand(R, C))
     N = torch.zeros(R, NG * 12, dtype=torch.int64, device=dev)

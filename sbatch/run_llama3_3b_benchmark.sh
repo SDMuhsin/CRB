@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================================
-# Llama-3.2-3B — 2-bit & 1-bit PTQ benchmark suite (Nibi / Alliance Canada)
+# Llama-3.2-3B - 2-bit & 1-bit PTQ benchmark suite (Nibi / Alliance Canada)
 # ============================================================================
 #
 # Sister script to run_llama3_1b_benchmark.sh and run_qwen_*_benchmark.sh.
@@ -21,7 +21,7 @@
 #   - Per-layer ratio: 1.21× ; layer ratio: 28/36 = 0.78× → net 0.94× wall
 #   - Use Qwen3-4B budgets directly (slight under-utilisation, plenty of margin).
 #
-# Methods benchmarked: same as 1B + Qwen3 suite — fp16, rtn-2bit, gptq-2bit,
+# Methods benchmarked: same as 1B + Qwen3 suite - fp16, rtn-2bit, gptq-2bit,
 # sinq, lnq, leanquant-nu, tesseraq, pb-llm, doml (flagship), doml-binary, braq.
 #
 # Usage:
@@ -78,7 +78,7 @@ GPU_LARGE="--gres=gpu:nvidia_h100_80gb_hbm3_3g.40gb:1"
 GPU_FULL="--gres=gpu:h100:1"
 
 # Shared quantization hyperparameters (same paper-faithful settings as Qwen3
-# suite — keeps cross-method, cross-architecture comparisons fair).
+# suite - keeps cross-method, cross-architecture comparisons fair).
 BLOCKSIZE=128
 SALIENT_METRIC="magnitude"
 LNQ_CALIB="redpajama"
@@ -102,7 +102,7 @@ TESSERAQ_NSAMPLES=512
 PBLLM_METHOD="xnor"
 PBLLM_LOW_FRAC=0.9
 PBLLM_HIGH_BIT=8
-# SparseGPT (ICML 2023) — joint pruning + (optional) quantization SOTA literature
+# SparseGPT (ICML 2023) - joint pruning + (optional) quantization SOTA literature
 # baseline. Same calibration budget as LeanQuant_nu (paper Section 5: 128 × 2048
 # C4). The joint sparse+quant runs use the upstream LLaMA driver convention
 # (perchannel=True, sym=False, mse=False).
@@ -121,7 +121,7 @@ techniques=(
     # "rtn-2bit"
     # "gptq-2bit"
     # "sinq"
-    #"lnq"          # Phase 18c re-fill landed cleanly — already in CSV
+    #"lnq"          # Phase 18c re-fill landed cleanly - already in CSV
     # "leanquant-nu"
     # "tesseraq"
     # "pb-llm"
@@ -136,7 +136,7 @@ techniques=(
     #"sdoml-s20"             # base SDOML at sparsity 0.2
     "sdoml_part_asym-s50"   # asymmetric SDOML+partition (S9 Pareto extension), s_bulk=0.5
     "sdoml_part_asym-s20"   # asymmetric SDOML+partition at sparsity 0.2 (S9 best Phi)
-    # SparseGPT (Frantar & Alistarh, ICML 2023) — joint sparse+quant SOTA baseline.
+    # SparseGPT (Frantar & Alistarh, ICML 2023) - joint sparse+quant SOTA baseline.
     # 4 entries: pure prune, paper joint setting, bpw-matched-vs-SDOML, structured.
     #"sparsegpt-s50"         # paper Table 1: 50% unstructured + fp16 (~9 bpw)
     #"sparsegpt-s50-w4"      # paper Table 4: 50% + 4-bit (joint, ~3.03 bpw)
@@ -198,7 +198,7 @@ get_job_resources() {
             ;;
         sparsegpt-s50|sparsegpt-s50-w4|sparsegpt-s50-w2|sparsegpt-2:4-w4)
             # SparseGPT joint sparse+(quant) baseline. Per-sublayer Hessian +
-            # Cholesky inverse + OBS column sweep — no Lloyd-Max, no AWQ init,
+            # Cholesky inverse + OBS column sweep - no Lloyd-Max, no AWQ init,
             # no Fisher. Mirrors leanquant_nu cost profile at this model size.
             gpu_resource="$GPU_MEDIUM"
             cpus=6
@@ -216,11 +216,11 @@ get_job_resources() {
 
 get_time_limit() {
     # Llama-3.2-3B is ~0.94× the wall of Qwen3-4B (per-layer 1.21× × layer
-    # ratio 0.78×). Use Qwen3-4B Phase-16 budgets directly — under-utilised
+    # ratio 0.78×). Use Qwen3-4B Phase-16 budgets directly - under-utilised
     # by ~6%, well within margin. Alliance Nibi tiers: b1≤3h, b2≤12h,
     # b3≤24h, b4≤72h, b5≤168h.
     case $1 in
-        fp16)         echo "05:30:00" ;;  # b2 — eval-suite-dominated
+        fp16)         echo "05:30:00" ;;  # b2 - eval-suite-dominated
         rtn-2bit)     echo "05:30:00" ;;  # b2
         gptq-2bit)    echo "06:30:00" ;;  # b2
         sinq)         echo "05:30:00" ;;  # b2
@@ -228,14 +228,14 @@ get_time_limit() {
         doml)         echo "08:00:00" ;;  # b2
         doml-binary)  echo "08:00:00" ;;  # b2
         braq)         echo "08:00:00" ;;  # b2
-        tesseraq)     echo "48:00:00" ;;  # b4 — 250 iters × 28 blocks
-        lnq)          echo "26:00:00" ;;  # b4 (off b3/b4 boundary) — Fisher 1024×4096 + LNQ refine
+        tesseraq)     echo "48:00:00" ;;  # b4 - 250 iters × 28 blocks
+        lnq)          echo "26:00:00" ;;  # b4 (off b3/b4 boundary) - Fisher 1024×4096 + LNQ refine
         leanquant-nu) echo "06:00:00" ;;  # b2
-        sdoml-s50)             echo "08:00:00" ;;  # b2 — same envelope as DOML (S10 mirror)
+        sdoml-s50)             echo "08:00:00" ;;  # b2 - same envelope as DOML (S10 mirror)
         sdoml-s20)             echo "08:00:00" ;;  # b2
-        sdoml_part_asym-s50)   echo "44:00:00" ;;  # b4 — 2026-05-04 bump: jobs 13202973/13202974 TLE at 4h (17% complete); per-row loop is ~10× slower than S10 layer-0 estimate
+        sdoml_part_asym-s50)   echo "44:00:00" ;;  # b4 - 2026-05-04 bump: jobs 13202973/13202974 TLE at 4h (17% complete); per-row loop is ~10× slower than S10 layer-0 estimate
         sdoml_part_asym-s20)   echo "44:00:00" ;;  # b4
-        sparsegpt-s50)         echo "06:00:00" ;;  # b2 — quant cost mirrors leanquant_nu
+        sparsegpt-s50)         echo "06:00:00" ;;  # b2 - quant cost mirrors leanquant_nu
         sparsegpt-s50-w4)      echo "06:00:00" ;;  # b2
         sparsegpt-s50-w2)      echo "06:00:00" ;;  # b2
         sparsegpt-2:4-w4)      echo "06:00:00" ;;  # b2
@@ -295,7 +295,7 @@ build_python_cmd() {
             echo "python3 -u run.py $MODEL $DATASET sdoml --sparsity 0.2 --blocksize $BLOCKSIZE --salient_metric $SALIENT_METRIC --seed $SEED --device cuda:0 $common_evals"
             ;;
         sdoml_part_asym-s50)
-            # S10 integration: asymmetric SDOML+partition (S9 mandate).
+            # S10 integration: asymmetric SDOML+partition (asymmetric variant).
             # s_bulk=0.5 applied to bulk partition; mid + salient dense.
             echo "python3 -u run.py $MODEL $DATASET sdoml_partition --sparsity 0.5 --sdoml_asymmetric --blocksize $BLOCKSIZE --salient_metric $SALIENT_METRIC --seed $SEED --device cuda:0 $common_evals"
             ;;
@@ -316,7 +316,7 @@ build_python_cmd() {
             ;;
         sparsegpt-s50-w2)
             # SparseGPT @ 50% + 2-bit (bpw-matched ~ 2.03 bpw vs SDOML 2.06,
-            # DOML 2.09). Likely catastrophically collapses on small models —
+            # DOML 2.09). Likely catastrophically collapses on small models -
             # that IS the SDOML paper claim.
             echo "python3 -u src/run_sparsegpt.py $MODEL $DATASET --sparsity $SPARSEGPT_SPARSITY --nbits 2 --percdamp $SPARSEGPT_PERCDAMP --true_sequential --calib_dataset $SPARSEGPT_CALIB --nsamples $SPARSEGPT_NSAMPLES --seqlen $SPARSEGPT_SEQLEN --seed $SEED --device cuda:0 $common_evals"
             ;;
@@ -501,17 +501,17 @@ echo "Python:             \$(which python)"
 python --version
 echo "CUDA_VISIBLE_DEVICES=\$CUDA_VISIBLE_DEVICES"
 python -c "from transformers import LlamaForCausalLM; import transformers; print('transformers', transformers.__version__)" || {
-    echo "FATAL: LlamaForCausalLM not importable — check transformers install."
+    echo "FATAL: LlamaForCausalLM not importable - check transformers install."
     exit 1
 }
 ls -d "\$BILLM_DOWNLOADS_DIR"/$MODEL_CACHE_DIR 2>/dev/null || {
-    echo "FATAL: no $MODEL snapshot under \$BILLM_DOWNLOADS_DIR — run ./sbatch/download_cache.sh first."
+    echo "FATAL: no $MODEL snapshot under \$BILLM_DOWNLOADS_DIR - run ./sbatch/download_cache.sh first."
     exit 1
 }
 for _refs in "\$BILLM_DOWNLOADS_DIR"/$MODEL_CACHE_DIR/refs/main; do
     [ -s "\$_refs" ] || {
         echo "FATAL: \$_refs missing or empty."
-        echo "       Re-run ./sbatch/download_cache.sh — needs"
+        echo "       Re-run ./sbatch/download_cache.sh - needs"
         echo "       snapshot_download(..., local_files_only=True) second pass."
         exit 1
     }

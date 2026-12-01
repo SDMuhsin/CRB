@@ -1,9 +1,9 @@
-/* DOML prefill GEMM (P3) — slab-convert + VNNI. See doml_gemm.h.
+/* DOML prefill GEMM (P3) - slab-convert + VNNI. See doml_gemm.h.
  *
  * Three kernels:
  *   1. doml3_quant_x_rows: fp32 -> s8 per-256-group activation quantization
  *      (id = 127/amax, RNE, |q| <= 127), emitted in the panel-matched
- *      k-step order — which is the NATURAL order of packs_epi32+packs_epi16
+ *      k-step order - which is the NATURAL order of packs_epi32+packs_epi16
  *      (both are the same 4x4 dword transpose), so no shuffle is needed.
  *   2. doml3_convert: v2 i8 slab -> transient u8 panel. Decode idx stream
  *      exactly as the P2c GEMV (pdep b1/m expansion, merge-mask idx build,
@@ -69,7 +69,7 @@ static inline uint64_t load_u64_3(const void *p)
 }
 
 /* next k bits of an LSB-first bit stream (same contract as gemv2; reads up
- * to 9 bytes — the slab's 512 B tail slack covers the last tile) */
+ * to 9 bytes - the slab's 512 B tail slack covers the last tile) */
 static inline uint64_t take_bits3(const uint8_t *p, unsigned sh, unsigned k)
 {
     uint64_t lo = load_u64_3(p) >> sh;

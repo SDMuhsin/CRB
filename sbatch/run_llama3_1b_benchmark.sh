@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================================
-# Llama-3.2-1B — 2-bit & 1-bit PTQ benchmark suite (Nibi / Alliance Canada)
+# Llama-3.2-1B - 2-bit & 1-bit PTQ benchmark suite (Nibi / Alliance Canada)
 # ============================================================================
 #
 # Sister script to run_qwen_*_benchmark.sh. Dispatches one sbatch job per
@@ -24,7 +24,7 @@
 #     past 10 GB once the full model is on GPU. Llama-3.2-1B is 2× the
 #     params of Qwen3-0.6B → 2g.20gb base everywhere.
 #
-# Methods benchmarked (mirrors Qwen3 suite — see run_qwen_benchmark.sh):
+# Methods benchmarked (mirrors Qwen3 suite - see run_qwen_benchmark.sh):
 #   ~2 bpw : fp16, rtn-2bit, gptq-2bit, sinq, lnq, leanquant-nu, tesseraq,
 #            pb-llm, doml (flagship)
 #   ~1 bpw : doml-binary, braq
@@ -76,7 +76,7 @@ MODEL_CACHE_DIR="models--meta-llama--Llama-3.2-1B"
 CSV_NAME="${MODEL_SHORT}_ptq_benchmark.csv"
 CSV_ABS="$(pwd)/results/$CSV_NAME"
 
-# Nibi GRES strings. Full long-form MIG names are REQUIRED — short forms
+# Nibi GRES strings. Full long-form MIG names are REQUIRED - short forms
 # like `1g.10gb` are rejected (Gotcha #11). 4g.40gb is NOT provisioned
 # (Gotcha #33; sinfo confirms).
 GPU_SMALL="--gres=gpu:nvidia_h100_80gb_hbm3_1g.10gb:1"
@@ -84,7 +84,7 @@ GPU_MEDIUM="--gres=gpu:nvidia_h100_80gb_hbm3_2g.20gb:1"
 GPU_LARGE="--gres=gpu:nvidia_h100_80gb_hbm3_3g.40gb:1"
 GPU_FULL="--gres=gpu:h100:1"
 
-# Shared quantization hyperparameters (match Qwen3 suite — same paper-faithful
+# Shared quantization hyperparameters (match Qwen3 suite - same paper-faithful
 # settings keep the cross-method comparison fair across architectures).
 BLOCKSIZE=128
 SALIENT_METRIC="magnitude"
@@ -109,7 +109,7 @@ TESSERAQ_NSAMPLES=512
 PBLLM_METHOD="xnor"
 PBLLM_LOW_FRAC=0.9
 PBLLM_HIGH_BIT=8
-# SparseGPT (ICML 2023) — joint pruning + (optional) quantization SOTA literature
+# SparseGPT (ICML 2023) - joint pruning + (optional) quantization SOTA literature
 # baseline. Same calibration budget as LeanQuant_nu (paper Section 5: 128 × 2048
 # C4). The joint sparse+quant runs use the upstream LLaMA driver convention
 # (perchannel=True, sym=False, mse=False).
@@ -119,7 +119,7 @@ SPARSEGPT_SEQLEN=2048
 SPARSEGPT_PERCDAMP=0.01          # paper default
 SPARSEGPT_SPARSITY=0.5           # paper Table 1 setting
 
-# Methods to benchmark — one sbatch job per entry.
+# Methods to benchmark - one sbatch job per entry.
 techniques=(
     # 2026-05-04 sparsity-sweep config: only SDOML + SparseGPT variants at
     # sparsities {5, 25, 50, 75}, plus sparsegpt-2:4-w4 as the fixed structured
@@ -136,32 +136,32 @@ techniques=(
     #"doml"
     #"doml-binary"
     #"braq"
-    # SDOML — base K=4 single-codebook (partition=1) joint mask.
+    # SDOML - base K=4 single-codebook (partition=1) joint mask.
     "sdoml-s5"
     "sdoml-s25"
     "sdoml-s50"
     "sdoml-s75"
-    # SDOML — asymmetric partition (S9 Pareto extension), bulk-only mask.
+    # SDOML - asymmetric partition (S9 Pareto extension), bulk-only mask.
     "sdoml_part_asym-s5"
     "sdoml_part_asym-s25"
     "sdoml_part_asym-s50"
     "sdoml_part_asym-s75"
-    # SparseGPT — pure prune (fp16 kept).
+    # SparseGPT - pure prune (fp16 kept).
     "sparsegpt-s5"
     "sparsegpt-s25"
     "sparsegpt-s50"
     "sparsegpt-s75"
-    # SparseGPT — joint sparse + 4-bit (paper Table 4 setting).
+    # SparseGPT - joint sparse + 4-bit (paper Table 4 setting).
     "sparsegpt-s5-w4"
     "sparsegpt-s25-w4"
     "sparsegpt-s50-w4"
     "sparsegpt-s75-w4"
-    # SparseGPT — joint sparse + 2-bit (bpw-matched vs SDOML/DOML at s=0.5).
+    # SparseGPT - joint sparse + 2-bit (bpw-matched vs SDOML/DOML at s=0.5).
     "sparsegpt-s5-w2"
     "sparsegpt-s25-w2"
     "sparsegpt-s50-w2"
     "sparsegpt-s75-w2"
-    # SparseGPT — structured 2:4 + 4-bit (paper N:M, fixed 50%).
+    # SparseGPT - structured 2:4 + 4-bit (paper N:M, fixed 50%).
     "sparsegpt-2:4-w4"
 )
 
@@ -225,7 +225,7 @@ get_job_resources() {
             ;;
         sparsegpt-s*|sparsegpt-2:4-w*)
             # SparseGPT joint sparse+(quant) baseline. Per-sublayer Hessian +
-            # Cholesky inverse + OBS column sweep — no Lloyd-Max, no AWQ init,
+            # Cholesky inverse + OBS column sweep - no Lloyd-Max, no AWQ init,
             # no Fisher. Mirrors leanquant_nu cost profile at this model size.
             gpu_resource="$GPU_MEDIUM"
             cpus=4
@@ -245,10 +245,10 @@ get_job_resources() {
 get_time_limit() {
     # Llama-3.2-1B is ~0.76× the wall of Qwen3-1.7B (16 layers × 1.33×
     # per-layer FLOPs vs 28 × 1.0×). Budgets below mirror Qwen3-1.7B with
-    # the same generous Phase-16 margin — undershooting the model size only.
+    # the same generous Phase-16 margin - undershooting the model size only.
     # Alliance Nibi tiers: b1≤3h, b2≤12h, b3≤24h, b4≤72h, b5≤168h.
     case $1 in
-        fp16)         echo "03:30:00" ;;  # b2 — eval-bound (~30-60 min)
+        fp16)         echo "03:30:00" ;;  # b2 - eval-bound (~30-60 min)
         rtn-2bit)     echo "04:00:00" ;;  # b2
         gptq-2bit)    echo "04:30:00" ;;  # b2
         sinq)         echo "04:00:00" ;;  # b2
@@ -256,12 +256,12 @@ get_time_limit() {
         doml)         echo "05:00:00" ;;  # b2
         doml-binary)  echo "05:00:00" ;;  # b2
         braq)         echo "05:00:00" ;;  # b2
-        tesseraq)     echo "28:00:00" ;;  # b4 — paper-exact (250 × 16 blocks)
-        lnq)          echo "14:00:00" ;;  # b3 — Fisher (1024×4096) + LNQ refine
+        tesseraq)     echo "28:00:00" ;;  # b4 - paper-exact (250 × 16 blocks)
+        lnq)          echo "14:00:00" ;;  # b3 - Fisher (1024×4096) + LNQ refine
         leanquant-nu) echo "05:00:00" ;;  # b2
-        sdoml-s*)             echo "05:00:00" ;;  # b2 — sparsity-sweep pattern (wall mirrors s=0.5 reference run)
+        sdoml-s*)             echo "05:00:00" ;;  # b2 - sparsity-sweep pattern (wall mirrors s=0.5 reference run)
         sdoml_part_asym-s*)  echo "26:00:00" ;;  # asymmetric SDOML+partition (S9 Pareto extension); per-row loop fallback dominates
-        sparsegpt-s*|sparsegpt-2:4-w*)  echo "05:00:00" ;;  # b2 — sparsity-sweep pattern (wall mirrors s=0.5 reference run)
+        sparsegpt-s*|sparsegpt-2:4-w*)  echo "05:00:00" ;;  # b2 - sparsity-sweep pattern (wall mirrors s=0.5 reference run)
         *)            echo "05:00:00" ;;
     esac
 }
@@ -530,11 +530,11 @@ echo "CUDA_VISIBLE_DEVICES=\$CUDA_VISIBLE_DEVICES"
 # Sanity check: LlamaForCausalLM must be importable. Aborts before GPU time
 # is spent if the venv is broken (e.g., torchvision ABI clash from ~/.local).
 python -c "from transformers import LlamaForCausalLM; import transformers; print('transformers', transformers.__version__)" || {
-    echo "FATAL: LlamaForCausalLM not importable — check transformers install."
+    echo "FATAL: LlamaForCausalLM not importable - check transformers install."
     exit 1
 }
 ls -d "\$BILLM_DOWNLOADS_DIR"/$MODEL_CACHE_DIR 2>/dev/null || {
-    echo "FATAL: no $MODEL snapshot under \$BILLM_DOWNLOADS_DIR — run ./sbatch/download_cache.sh first."
+    echo "FATAL: no $MODEL snapshot under \$BILLM_DOWNLOADS_DIR - run ./sbatch/download_cache.sh first."
     exit 1
 }
 # Phase 11: refs/main is a prerequisite for offline from_pretrained under
@@ -542,7 +542,7 @@ ls -d "\$BILLM_DOWNLOADS_DIR"/$MODEL_CACHE_DIR 2>/dev/null || {
 for _refs in "\$BILLM_DOWNLOADS_DIR"/$MODEL_CACHE_DIR/refs/main; do
     [ -s "\$_refs" ] || {
         echo "FATAL: \$_refs missing or empty."
-        echo "       Re-run ./sbatch/download_cache.sh — needs"
+        echo "       Re-run ./sbatch/download_cache.sh - needs"
         echo "       snapshot_download(..., local_files_only=True) second pass."
         exit 1
     }

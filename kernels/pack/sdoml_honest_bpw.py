@@ -1,4 +1,4 @@
-"""SDOML honest-bpw deliverable 2 — independent re-verify + REAL bit accounting.
+"""SDOML honest-bpw deliverable 2 - independent re-verify + REAL bit accounting.
 
 Loads a directory of `*.sdpk.safetensors` SDOML base containers (written by
 sdoml_dump.py) and, for EACH layer INDEPENDENTLY:

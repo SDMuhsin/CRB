@@ -2,9 +2,9 @@
 # P2d citable pin-mode bake-off under the shared-box protocol: per round
 # {hog purge -> evidence -> ik 24t -> v2 24t x {cpu,node,none} -> evidence},
 # alternating v2-first/ik-first. Logs: verify/p2c/p2d_pins_<ts>.log
-cd /workspace/BiLLM2 || exit 1
+cd /path/to/CRB || exit 1
 TS=$(date +%Y%m%d_%H%M%S)
-LOG=llmdocs/cpu_kernel_rnd/verify/p2c/p2d_pins_${TS}.log
+LOG=logs/cpu_kernel_rnd/verify/p2c/p2d_pins_${TS}.log
 ROUNDS=${ROUNDS:-3}
 busy_pct() { read -r _ u n s i _ < /proc/stat; a=$((u+n+s)); b=$i; sleep 10; read -r _ u n s i _ < /proc/stat; echo $(( ((u+n+s)-a)*100 / ( ((u+n+s)-a)+(i-b)+1 ) )); }
 evidence() { echo "--- evidence $1 $(date) ---"; uptime; echo "busy_pct(10s)=$(busy_pct)%"; pgrep -af 'bench_i[k]|gemv2_benc[h]|ho[g] ' || echo "(none)"; }

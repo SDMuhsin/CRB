@@ -108,7 +108,7 @@ for model_name, csv_name in CSVS.items():
 agg = pd.DataFrame(rows)
 
 print("=" * 100)
-print("AGGREGATES PER (MODEL, METHOD)  — geometric-mean PPL + arithmetic-mean accuracy")
+print("AGGREGATES PER (MODEL, METHOD)  - geometric-mean PPL + arithmetic-mean accuracy")
 print("=" * 100)
 for model_name in CSVS:
     sub = agg[agg.model == model_name].copy()
@@ -120,7 +120,7 @@ for model_name in CSVS:
 
 # ---------- 2) DOML vs each baseline ----------
 print("\n" + "=" * 100)
-print("DOML vs each 2-bpw baseline  — per-model ratios + aggregate summary")
+print("DOML vs each 2-bpw baseline  - per-model ratios + aggregate summary")
 print("=" * 100)
 
 baselines = [b for b in BAND_METHODS if b != "doml"]
@@ -168,9 +168,9 @@ for baseline in baselines:
 
     print(f"{'AVG':<13} {'':>9} {'':>9} {avg_ratio:>7.3f} {(1-avg_ratio)*100:>6.2f}%  "
           f"{'':>9} {'':>9} {avg_delta:>+9.4f}")
-    print(f"  PPL gmean — DOML ties-or-wins: {ppl_tie_or_wins}/{ppl_total}  "
+    print(f"  PPL gmean - DOML ties-or-wins: {ppl_tie_or_wins}/{ppl_total}  "
           f"(avg ratio {avg_ratio:.3f} = {(1-avg_ratio)*100:+.2f}% on avg, max {max_impr:+.2f}%)")
-    print(f"  Acc amean — DOML ties-or-wins: {acc_tie_or_wins}/{acc_total}  "
+    print(f"  Acc amean - DOML ties-or-wins: {acc_tie_or_wins}/{acc_total}  "
           f"(avg delta {avg_delta:+.4f}, max {max_delta:+.4f})")
 
     summary_rows.append({
@@ -186,14 +186,14 @@ for baseline in baselines:
 
 # ---------- 2b) summary table ----------
 print("\n" + "=" * 100)
-print("HEADLINE SUMMARY  — DOML vs each 2-bpw scalar baseline (averaged across 7 model points)")
+print("HEADLINE SUMMARY  - DOML vs each 2-bpw scalar baseline (averaged across 7 model points)")
 print("=" * 100)
 sumdf = pd.DataFrame(summary_rows)
 print(sumdf.to_string(index=False, float_format=lambda x: f"{x:.4f}"))
 
 # ---------- 3) cell-level audit ----------
 print("\n" + "=" * 100)
-print("CELL-LEVEL TIES-OR-WINS  — DOML vs each baseline across all 21 PPL cells + 28 acc cells")
+print("CELL-LEVEL TIES-OR-WINS  - DOML vs each baseline across all 21 PPL cells + 28 acc cells")
 print("=" * 100)
 print("(strict-margin ties-or-wins: PPL within 1%, accuracy within 0.005)")
 for baseline in baselines:
@@ -219,7 +219,7 @@ for baseline in baselines:
 
 # ---------- 4) DOML vs FP16 (sanity / how-close-to-lossless) ----------
 print("\n" + "=" * 100)
-print("DOML vs FP16  — gap to lossless, per model")
+print("DOML vs FP16  - gap to lossless, per model")
 print("=" * 100)
 print(f"{'model':<13} {'fp16_ppl':>9} {'doml_ppl':>9} {'ratio':>6}  "
       f"{'fp16_acc':>9} {'doml_acc':>9} {'delta':>9}")

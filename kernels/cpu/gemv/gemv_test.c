@@ -65,7 +65,7 @@ static Err err_vs_ref(const double *ref, const double *y, long n)
 }
 
 /* scalar R-B walk emitting the kernel's table slot index per column
- * (idx = part*4 + code = b0 | b1<<1 | m<<2 | s<<3) — used to rebuild the
+ * (idx = part*4 + code = b0 | b1<<1 | m<<2 | s<<3) - used to rebuild the
  * level-quantized weights for the G-NUM-I8 breakdown. */
 static void rb_row_idx(const DpkaResB *b, uint32_t r, uint8_t *idx_out)
 {

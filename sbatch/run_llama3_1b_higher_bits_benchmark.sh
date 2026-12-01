@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================================
-# Llama-3.2-1B — higher-bit (3/4/5-bit) PTQ fan-out benchmark suite (Nibi)
+# Llama-3.2-1B - higher-bit (3/4/5-bit) PTQ fan-out benchmark suite (Nibi)
 # ============================================================================
 #
 # Sister script to run_llama3_1b_benchmark.sh. Dispatches one sbatch job per
@@ -70,12 +70,12 @@ SEED=0
 # HF cache directory uses the canonical models--<org>--<repo> layout.
 MODEL_CACHE_DIR="models--meta-llama--Llama-3.2-1B"
 
-# Separate CSV — keeps the higher-bit fan-out rows out of the legacy 2-bit
+# Separate CSV - keeps the higher-bit fan-out rows out of the legacy 2-bit
 # benchmark matrix so paper-table dedupe is not affected.
 CSV_NAME="${MODEL_SHORT}_higher_bits_benchmark.csv"
 CSV_ABS="$(pwd)/results/$CSV_NAME"
 
-# Nibi GRES strings (full long-form MIG names — short forms rejected).
+# Nibi GRES strings (full long-form MIG names - short forms rejected).
 GPU_SMALL="--gres=gpu:nvidia_h100_80gb_hbm3_1g.10gb:1"
 GPU_MEDIUM="--gres=gpu:nvidia_h100_80gb_hbm3_2g.20gb:1"
 GPU_LARGE="--gres=gpu:nvidia_h100_80gb_hbm3_3g.40gb:1"
@@ -170,10 +170,10 @@ get_time_limit() {
     # b1≤3h, b2≤12h, b3≤24h, b4≤72h, b5≤168h. Walltimes nudged off
     # boundary values.
     case $1 in
-        doml-*bit)         echo "08:00:00" ;;  # b2 — 2-bit was 5h, +60% for K-scaling
-        tesseraq-*bit)     echo "44:00:00" ;;  # b4 — 2-bit was 28h; bit-independent dominant cost, +57% pad
-        lnq-*bit)          echo "22:00:00" ;;  # b3 — 2-bit was 14h; Fisher dominates, +57% pad
-        leanquant-nu-*bit) echo "08:00:00" ;;  # b2 — 2-bit was 5h, +60%
+        doml-*bit)         echo "08:00:00" ;;  # b2 - 2-bit was 5h, +60% for K-scaling
+        tesseraq-*bit)     echo "44:00:00" ;;  # b4 - 2-bit was 28h; bit-independent dominant cost, +57% pad
+        lnq-*bit)          echo "22:00:00" ;;  # b3 - 2-bit was 14h; Fisher dominates, +57% pad
+        leanquant-nu-*bit) echo "08:00:00" ;;  # b2 - 2-bit was 5h, +60%
         *)                 echo "08:00:00" ;;
     esac
 }
@@ -360,17 +360,17 @@ echo "Python:             \$(which python)"
 python --version
 echo "CUDA_VISIBLE_DEVICES=\$CUDA_VISIBLE_DEVICES"
 python -c "from transformers import LlamaForCausalLM; import transformers; print('transformers', transformers.__version__)" || {
-    echo "FATAL: LlamaForCausalLM not importable — check transformers install."
+    echo "FATAL: LlamaForCausalLM not importable - check transformers install."
     exit 1
 }
 ls -d "\$BILLM_DOWNLOADS_DIR"/$MODEL_CACHE_DIR 2>/dev/null || {
-    echo "FATAL: no $MODEL snapshot under \$BILLM_DOWNLOADS_DIR — run ./sbatch/download_cache.sh first."
+    echo "FATAL: no $MODEL snapshot under \$BILLM_DOWNLOADS_DIR - run ./sbatch/download_cache.sh first."
     exit 1
 }
 for _refs in "\$BILLM_DOWNLOADS_DIR"/$MODEL_CACHE_DIR/refs/main; do
     [ -s "\$_refs" ] || {
         echo "FATAL: \$_refs missing or empty."
-        echo "       Re-run ./sbatch/download_cache.sh — needs"
+        echo "       Re-run ./sbatch/download_cache.sh - needs"
         echo "       snapshot_download(..., local_files_only=True) second pass."
         exit 1
     }

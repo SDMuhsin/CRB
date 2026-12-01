@@ -67,7 +67,7 @@ techniques=(
     "vera"
     "fourierft"
     "spectral"
-    # FlashFFN variants — all use activations mode (MLP frozen, no breakeven)
+    # FlashFFN variants - all use activations mode (MLP frozen, no breakeven)
     # No base_flash: Full FT trains MLP weights → recompute mode → below breakeven
     "lora_flash"
     "dora_flash"

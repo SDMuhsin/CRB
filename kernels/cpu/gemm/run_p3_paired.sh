@@ -4,9 +4,9 @@
 #   IK = bench_ik {iq2_kl, q8_k_r16} x 5 shapes x ny=512 x threads {24,48}
 #   P3 = gemm_bench --sweep (5 shapes x ny=512 x threads {24,48}, mk 2x8)
 # Evidence (uptime, 10-s busy%, pgrep) before/between/after per round.
-cd /workspace/BiLLM2 || exit 1
+cd /path/to/CRB || exit 1
 TS=$(date +%Y%m%d_%H%M%S)
-DIR=llmdocs/cpu_kernel_rnd/verify/p3
+DIR=logs/cpu_kernel_rnd/verify/p3
 LOG=$DIR/combined_paired_${TS}.log
 ROUNDS=${ROUNDS:-6}
 mkdir -p "$DIR"

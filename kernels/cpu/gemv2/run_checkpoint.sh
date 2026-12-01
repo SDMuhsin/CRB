@@ -4,9 +4,9 @@
 # A/B = {bench_ik iq2_kl, gemv2 i8 flagship} in alternating order per round.
 # Evidence (uptime, 10-s busy%, pgrep) before/between/after per round.
 # Pass bar: v2 1t <= 110 us AND 24t <= 9.5 us (medians of round-medians).
-cd /workspace/BiLLM2 || exit 1
+cd /path/to/CRB || exit 1
 TS=$(date +%Y%m%d_%H%M%S)
-DIR=llmdocs/cpu_kernel_rnd/verify/p2c
+DIR=logs/cpu_kernel_rnd/verify/p2c
 LOG=$DIR/checkpoint_paired_${TS}.log
 ROUNDS=${ROUNDS:-6}
 mkdir -p "$DIR"

@@ -9,14 +9,14 @@
 #
 # transformers 5.5.4's image_utils.py imports torchvision under an
 # `is_vision_available()` guard. That guard uses importlib.util.find_spec,
-# which succeeds for a broken-but-present torchvision — so the import goes
+# which succeeds for a broken-but-present torchvision - so the import goes
 # ahead and then dies at `torchvision::nms` registration, bubbling up as:
 #     ModuleNotFoundError: Could not import module 'Qwen3ForCausalLM'
 #
 # Fix: remove just torchvision + torchaudio (and torio, a torchaudio dep)
-# from ~/.local. Neither is used by BiLLM2. Everything else in ~/.local
+# from ~/.local. Neither is used by CRB. Everything else in ~/.local
 # (idna, certifi, safetensors, yaml, tqdm, accelerate, typing_extensions)
-# stays intact — the venv depends on those at runtime.
+# stays intact - the venv depends on those at runtime.
 #
 # Why rm -rf instead of `pip uninstall`:
 #   - pip uninstall --user is not a valid flag.
@@ -40,7 +40,7 @@ source ./env/bin/activate
 USER_SITE="$HOME/.local/lib/python3.11/site-packages"
 
 echo "============================================"
-echo "BEFORE — what's in $USER_SITE"
+echo "BEFORE - what's in $USER_SITE"
 echo "============================================"
 for pkg in torchvision torchaudio torio; do
     for d in "$USER_SITE"/${pkg} "$USER_SITE"/${pkg}.libs "$USER_SITE"/${pkg}-*.dist-info; do
@@ -70,7 +70,7 @@ for target in \
     "$USER_SITE/torio" \
     "$USER_SITE"/torio-*.dist-info \
 ; do
-    # Globs that don't match leave the literal pattern — skip those.
+    # Globs that don't match leave the literal pattern - skip those.
     if [[ -e "$target" ]]; then
         echo "  rm -rf $target"
         rm -rf "$target"
@@ -78,12 +78,12 @@ for target in \
     fi
 done
 if [[ "$removed_any" -eq 0 ]]; then
-    echo "  (nothing to remove — may have already been cleaned)"
+    echo "  (nothing to remove - may have already been cleaned)"
 fi
 
 echo
 echo "============================================"
-echo "AFTER — confirm removal"
+echo "AFTER - confirm removal"
 echo "============================================"
 python - <<'PY'
 import importlib.util
@@ -107,7 +107,7 @@ print('OK  torch       ', torch.__version__)
 print('OK  Qwen3ForCausalLM imported cleanly')
 " || {
     echo
-    echo "Qwen3 import still failing — paste this output, further steps needed."
+    echo "Qwen3 import still failing - paste this output, further steps needed."
     exit 1
 }
 

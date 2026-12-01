@@ -1,13 +1,13 @@
 #!/bin/bash
 # ============================================================================
-# NousResearch/Meta-Llama-3.1-8B — 2-bit & 1-bit PTQ benchmark suite (Nibi)
+# NousResearch/Meta-Llama-3.1-8B - 2-bit & 1-bit PTQ benchmark suite (Nibi)
 # ============================================================================
 #
 # NOTE: meta-llama/Llama-3.1-8B is gated. The current HF token (./.hf_token)
 # was confirmed via HfApi to be 403 Forbidden against meta-llama/Llama-3.1-8B
 # on 2026-04-27. NousResearch/Meta-Llama-3.1-8B is an ungated identical
 # weight mirror (verified config: hidden=4096, layers=32, heads=32,
-# kv_heads=8, intermediate=14336 — matches gated upstream exactly). Phase
+# kv_heads=8, intermediate=14336 - matches gated upstream exactly). Phase
 # 14B used the same NousResearch mirror pattern for Llama-2-7b-hf.
 #
 # To switch back to the gated meta-llama version, request access at
@@ -26,17 +26,17 @@
 #     intermediate=14336, vocab=128256, dtype=bfloat16
 #   - Same hidden as Qwen3-8B (4096) but 32 layers vs 36 → 0.89× layer ratio
 #   - Wider intermediate (14336 vs 12288) → 1.17× per-layer FLOPs
-#   - Net: 1.04× of Qwen3-8B wall — within Phase-16 margin; reuse budgets
+#   - Net: 1.04× of Qwen3-8B wall - within Phase-16 margin; reuse budgets
 #
 # Why 8B needs special handling (mirrors Qwen3-8B):
-#   1. Model alone is 16 GB — 2g.20gb (20 GB MIG) is barely enough for the
+#   1. Model alone is 16 GB - 2g.20gb (20 GB MIG) is barely enough for the
 #      model and leaves nothing for activations. Base slice is 3g.40gb (40 GB).
 #   2. LNQ Fisher peaks ≥40 GB on 8B (Phase 8 measured 42 GB on Qwen3-8B
 #      A40); 3g.40gb is insufficient → full h100 (80 GB).
 #   3. LNQ 1024 samples × 4096 seqlen exceeded 125 GB system RAM on Qwen3-8B
 #      (Phase 8 OOM at layer 32/35). Use 512 samples for 8B.
 #   4. TesseraQ paper-exact (250 iters × 32 blocks) on 8B is the highest
-#      blast-radius job in the suite — budget 96 h on full h100.
+#      blast-radius job in the suite - budget 96 h on full h100.
 #
 # Methods benchmarked: same as 1B/3B + Qwen3 suite.
 #
@@ -120,7 +120,7 @@ TESSERAQ_NSAMPLES=512
 PBLLM_METHOD="xnor"
 PBLLM_LOW_FRAC=0.9
 PBLLM_HIGH_BIT=8
-# SparseGPT (ICML 2023) — joint pruning + (optional) quantization SOTA literature
+# SparseGPT (ICML 2023) - joint pruning + (optional) quantization SOTA literature
 # baseline. Same calibration budget as LeanQuant_nu (paper Section 5: 128 × 2048
 # C4). The joint sparse+quant runs use the upstream LLaMA driver convention
 # (perchannel=True, sym=False, mse=False).
@@ -149,7 +149,7 @@ techniques=(
     "sdoml-s20"             # base SDOML at sparsity 0.2
     "sdoml_part_asym-s50"   # asymmetric SDOML+partition (S9 Pareto extension), s_bulk=0.5
     "sdoml_part_asym-s20"   # asymmetric SDOML+partition at sparsity 0.2 (S9 best Phi)
-    # SparseGPT (Frantar & Alistarh, ICML 2023) — joint sparse+quant SOTA baseline.
+    # SparseGPT (Frantar & Alistarh, ICML 2023) - joint sparse+quant SOTA baseline.
     # 4 entries: pure prune, paper joint setting, bpw-matched-vs-SDOML, structured.
     #"sparsegpt-s50"         # paper Table 1: 50% unstructured + fp16 (~9 bpw)
     #"sparsegpt-s50-w4"      # paper Table 4: 50% + 4-bit (joint, ~3.03 bpw)
@@ -167,11 +167,11 @@ get_job_resources() {
     #
     # Phase 16 (2026-04-26) budgets carried over from Qwen3-8B. Llama-3.1-8B
     # has identical hidden (4096), slightly wider intermediate (14336 vs
-    # 12288), 32 layers vs 36 — net 1.04× of Qwen3-8B work, within margin.
+    # 12288), 32 layers vs 36 - net 1.04× of Qwen3-8B work, within margin.
     case $1 in
         lnq)
             # Fisher peaks ~42 GB on Qwen3-8B (A40 measured Phase 8). 3g.40gb
-            # would be insufficient — must use full h100 (80 GB MIG-free).
+            # would be insufficient - must use full h100 (80 GB MIG-free).
             # 768 GB/node RAM allows generous --mem.
             gpu_resource="$GPU_FULL"
             cpus=16
@@ -202,7 +202,7 @@ get_job_resources() {
             mem="96G"
             ;;
         fp16)
-            # Eval only — ~19 GB peak. 3g.40gb safest.
+            # Eval only - ~19 GB peak. 3g.40gb safest.
             gpu_resource="$GPU_LARGE"
             cpus=6
             mem="48G"
@@ -219,7 +219,7 @@ get_job_resources() {
             ;;
         sparsegpt-s50|sparsegpt-s50-w4|sparsegpt-s50-w2|sparsegpt-2:4-w4)
             # SparseGPT joint sparse+(quant) baseline. Per-sublayer Hessian +
-            # Cholesky inverse + OBS column sweep — no Lloyd-Max, no AWQ init,
+            # Cholesky inverse + OBS column sweep - no Lloyd-Max, no AWQ init,
             # no Fisher. Mirrors leanquant_nu cost profile at this model size.
             gpu_resource="$GPU_LARGE"
             cpus=8
@@ -240,22 +240,22 @@ get_time_limit() {
     # budgets directly. Alliance Nibi tiers: b1≤3h, b2≤12h, b3≤24h, b4≤72h,
     # b5≤168h.
     case $1 in
-        fp16)         echo "10:00:00" ;;  # b2 — eval-bound; FP16 model load + ~6 h eval suite
+        fp16)         echo "10:00:00" ;;  # b2 - eval-bound; FP16 model load + ~6 h eval suite
         rtn-2bit)     echo "12:30:00" ;;  # off b2/b3 boundary → b3
         gptq-2bit)    echo "13:00:00" ;;  # b3
         sinq)         echo "11:00:00" ;;  # b2
         pb-llm)       echo "14:00:00" ;;  # b3
-        doml)         echo "16:00:00" ;;  # b3 — quant + ~5 h evals + margin
+        doml)         echo "16:00:00" ;;  # b3 - quant + ~5 h evals + margin
         doml-binary)  echo "16:00:00" ;;  # b3
         braq)         echo "16:00:00" ;;  # b3
-        tesseraq)     echo "96:00:00" ;;  # b5 — 92 h quant + ~4 h evals
-        lnq)          echo "20:00:00" ;;  # b3 — 16 h Fisher/saliency/refine + 4 h margin
-        leanquant-nu) echo "11:00:00" ;;  # b2 — ~1 h quant + ~6 h evals + margin
-        sdoml-s50)             echo "16:00:00" ;;  # b3 — same envelope as DOML (S10 mirror)
+        tesseraq)     echo "96:00:00" ;;  # b5 - 92 h quant + ~4 h evals
+        lnq)          echo "20:00:00" ;;  # b3 - 16 h Fisher/saliency/refine + 4 h margin
+        leanquant-nu) echo "11:00:00" ;;  # b2 - ~1 h quant + ~6 h evals + margin
+        sdoml-s50)             echo "16:00:00" ;;  # b3 - same envelope as DOML (S10 mirror)
         sdoml-s20)             echo "16:00:00" ;;  # b3
-        sdoml_part_asym-s50)   echo "16:00:00" ;;  # b3 — asym ~2× DOML layer-0 (S9), DOML budget covers
+        sdoml_part_asym-s50)   echo "16:00:00" ;;  # b3 - asym ~2× DOML layer-0 (S9), DOML budget covers
         sdoml_part_asym-s20)   echo "16:00:00" ;;  # b3
-        sparsegpt-s50)         echo "11:00:00" ;;  # b2 — quant cost mirrors leanquant_nu
+        sparsegpt-s50)         echo "11:00:00" ;;  # b2 - quant cost mirrors leanquant_nu
         sparsegpt-s50-w4)      echo "11:00:00" ;;  # b2
         sparsegpt-s50-w2)      echo "11:00:00" ;;  # b2
         sparsegpt-2:4-w4)      echo "11:00:00" ;;  # b2
@@ -315,7 +315,7 @@ build_python_cmd() {
             echo "python3 -u run.py $MODEL $DATASET sdoml --sparsity 0.2 --blocksize $BLOCKSIZE --salient_metric $SALIENT_METRIC --seed $SEED --device cuda:0 $common_evals"
             ;;
         sdoml_part_asym-s50)
-            # S10 integration: asymmetric SDOML+partition (S9 mandate).
+            # S10 integration: asymmetric SDOML+partition (asymmetric variant).
             # s_bulk=0.5 applied to bulk partition; mid + salient dense.
             echo "python3 -u run.py $MODEL $DATASET sdoml_partition --sparsity 0.5 --sdoml_asymmetric --blocksize $BLOCKSIZE --salient_metric $SALIENT_METRIC --seed $SEED --device cuda:0 $common_evals"
             ;;
@@ -336,7 +336,7 @@ build_python_cmd() {
             ;;
         sparsegpt-s50-w2)
             # SparseGPT @ 50% + 2-bit (bpw-matched ~ 2.03 bpw vs SDOML 2.06,
-            # DOML 2.09). Likely catastrophically collapses on small models —
+            # DOML 2.09). Likely catastrophically collapses on small models -
             # that IS the SDOML paper claim.
             echo "python3 -u src/run_sparsegpt.py $MODEL $DATASET --sparsity $SPARSEGPT_SPARSITY --nbits 2 --percdamp $SPARSEGPT_PERCDAMP --true_sequential --calib_dataset $SPARSEGPT_CALIB --nsamples $SPARSEGPT_NSAMPLES --seqlen $SPARSEGPT_SEQLEN --seed $SEED --device cuda:0 $common_evals"
             ;;
@@ -498,7 +498,7 @@ export BILLM_BENCH_CSV="$CSV_ABS"
 
 export PYTHONPATH=\$PYTHONPATH:\$(pwd):\$(pwd)/src
 
-# LNQ Fisher computation on MIG slices benefits from expandable segments —
+# LNQ Fisher computation on MIG slices benefits from expandable segments -
 # Phase 8 found it prevents fragmentation-OOM at the 8B Fisher peak.
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
@@ -522,17 +522,17 @@ echo "Python:             \$(which python)"
 python --version
 echo "CUDA_VISIBLE_DEVICES=\$CUDA_VISIBLE_DEVICES"
 python -c "from transformers import LlamaForCausalLM; import transformers; print('transformers', transformers.__version__)" || {
-    echo "FATAL: LlamaForCausalLM not importable — check transformers install."
+    echo "FATAL: LlamaForCausalLM not importable - check transformers install."
     exit 1
 }
 ls -d "\$BILLM_DOWNLOADS_DIR"/$MODEL_CACHE_DIR 2>/dev/null || {
-    echo "FATAL: no $MODEL snapshot under \$BILLM_DOWNLOADS_DIR — run ./sbatch/download_cache.sh first."
+    echo "FATAL: no $MODEL snapshot under \$BILLM_DOWNLOADS_DIR - run ./sbatch/download_cache.sh first."
     exit 1
 }
 for _refs in "\$BILLM_DOWNLOADS_DIR"/$MODEL_CACHE_DIR/refs/main; do
     [ -s "\$_refs" ] || {
         echo "FATAL: \$_refs missing or empty."
-        echo "       Re-run ./sbatch/download_cache.sh — needs"
+        echo "       Re-run ./sbatch/download_cache.sh - needs"
         echo "       snapshot_download(..., local_files_only=True) second pass."
         exit 1
     }

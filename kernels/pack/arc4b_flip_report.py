@@ -1,14 +1,14 @@
-"""ARC-4B RCA — flip/margin analysis over arc_probe.py JSONs.
+"""ARC-4B RCA - flip/margin analysis over arc_probe.py JSONs.
 
 Compares a reference probe (FP16) against one or more quantized probes:
   * accuracy, net flips (fixed vs broken relative to FP),
   * margin analysis: FP margin (gt score − best-other score) distribution of
-    BROKEN questions vs kept questions — tests whether damage is concentrated
+    BROKEN questions vs kept questions - tests whether damage is concentrated
     on low-margin questions (generic noise) or hits high-margin questions too
     (systematic direction damage),
   * score-delta stats: per-question gt-choice score shift and margin shift,
   * cross-method overlap of broken sets (do DOML and TQ break the SAME
-    questions? — high overlap = question hardness; low overlap = method-
+    questions? - high overlap = question hardness; low overlap = method-
     specific damage).
 
 Usage:

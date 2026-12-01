@@ -85,7 +85,7 @@ def eval_hellaswag(model, model_name, dev, save_title='UNNAMED_HELLASWAG'):
     from datautils import get_tokenizer
     tokenizer = get_tokenizer(model_name)
 
-    # Load HellaSwag — use validation split (test labels are hidden)
+    # Load HellaSwag - use validation split (test labels are hidden)
     dataset = load_dataset("Rowan/hellaswag", split="validation",
                            cache_dir=_DATASETS_CACHE)
 
@@ -130,6 +130,7 @@ def eval_hellaswag(model, model_name, dev, save_title='UNNAMED_HELLASWAG'):
                 best_score = score
                 best_idx = j
 
+        import per_item as _pi; _pi.record('hellaswag', i, int(best_idx == label))
         if best_idx == label:
             correct += 1
         total += 1
@@ -138,6 +139,7 @@ def eval_hellaswag(model, model_name, dev, save_title='UNNAMED_HELLASWAG'):
             print(f"  [{i+1}/{len(dataset)}] Running accuracy: {correct/total:.4f}")
 
     accuracy = correct / total
+    import per_item as _pi; _pi.flush('hellaswag')
 
     print(f"\nHellaSwag Results:")
     print(f"  Accuracy: {accuracy:.4f} ({correct}/{total})")

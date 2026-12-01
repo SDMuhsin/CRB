@@ -1,0 +1,23 @@
+diff --git a/lib/algo/finetune.py b/lib/algo/finetune.py
+index 0d12d31..0492fb6 100644
+--- a/lib/algo/finetune.py
++++ b/lib/algo/finetune.py
+@@ -2,6 +2,7 @@
+ Utilities for fine tuning
+ """
+ import copy
++import os
+ from operator import attrgetter
+ 
+ import glog
+@@ -31,8 +32,9 @@ def finetune_decoder_layer(layer, name, device, train_dl, valid_dl, args):
+         for bidx, (source, targets) in enumerate(train_dl):
+             if position_ids is None:
+                 position_ids = torch.arange(source.shape[1], device=device).unsqueeze(0)
++            # [CRB P2] autocast dtype = model's native dtype (env CRB_QUIP_AMP; default float16 = upstream)
+             with torch.autocast(device_type='cuda',
+-                                dtype=torch.float16,
++                                dtype=getattr(torch, os.environ.get('CRB_QUIP_AMP', 'float16')),
+                                 enabled=True):
+                 output = layer(source.to(device), position_ids=position_ids)[0]
+                 loss = nn.MSELoss()(output, targets.to(device))

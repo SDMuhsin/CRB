@@ -1,12 +1,12 @@
 #!/bin/bash
-# P2b citable same-window sweep runner (PI): waits for an idle box
+# P2b citable same-window sweep runner: waits for an idle box
 # (1-min load <= 1 AND measured busy fraction < 4%), then runs BOTH
 # bench_ik --sweep and gemv_bench --sweep back-to-back in the same idle
 # window, each preceded by a hog page-cache purge, with idle/placement
 # evidence recorded in-log. Numbers only from logs (G-IDLE/G-BASELINE).
-cd /workspace/BiLLM2 || exit 1
+cd /path/to/CRB || exit 1
 TS=$(date +%Y%m%d_%H%M%S)
-DIR=llmdocs/cpu_kernel_rnd/verify/p2b
+DIR=logs/cpu_kernel_rnd/verify/p2b
 LOG=$DIR/combined_${TS}.log
 mkdir -p "$DIR"
 

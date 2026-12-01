@@ -1,15 +1,15 @@
-// dpk_ext.cpp — torch extension boundary for the DPK W2A4 GEMV kernel.
+// dpk_ext.cpp - torch extension boundary for the DPK W2A4 GEMV kernel.
 //
 // Exposes:
 //   dpk_gemv(b0, b1, m, s, cb, xhat, a_s, g, out_fp32=False) -> y [R]
 //       bf16 output by default (the format's layer dtype); out_fp32=True
 //       returns the pre-bf16-rounding fp32 accumulator values (used by the
 //       correctness gates to isolate summation-order error from bf16
-//       rounding — same kernel math, only the final store differs).
+//       rounding - same kernel math, only the final store differs).
 //   dpk_gemv_debug(b0, b1, m, s, cb, xhat, a_s, g) -> (S, N) int32 [R, NG, 3, 4]
 //       exact integer bucket sums for gate comparison.
 //
-// The ONLY device allocation made per call is the output tensor(s) — the
+// The ONLY device allocation made per call is the output tensor(s) - the
 // kernel has no workspace (accountability protocol: peak delta == output).
 //
 // g is an explicit runtime argument (columns per codebook group, multiple of

@@ -15,7 +15,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LLAMA_DIR="$ROOT/temp/llama.cpp"
 GGUF_DIR="$ROOT/downloads/cpu_baselines/llama.cpp"
-LOG_DIR="$ROOT/llmdocs/cpu_kernel/verify/cpu_baseline_logs"
+LOG_DIR="$ROOT/logs/cpu_kernel/verify/cpu_baseline_logs"
 PROGRESS="$LOG_DIR/llamacpp_bench_progress.log"
 BENCH="$LLAMA_DIR/build/bin/llama-bench"
 

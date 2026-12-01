@@ -1,0 +1,39 @@
+diff --git a/lib/utils/matmul_had.py b/lib/utils/matmul_had.py
+index 9915d0f..b160240 100644
+--- a/lib/utils/matmul_had.py
++++ b/lib/utils/matmul_had.py
+@@ -50,6 +50,10 @@ def get_hadK(n, transpose=False):
+         assert (is_pow2(n // 20))
+         K = 20
+         hadK = get_had20().T if transpose else get_had20()
++    elif n % 76 == 0:  # [CRB H76] Qwen3-4B intermediate 9728 = 76*128 (and 2x = 19456)
++        assert (is_pow2(n // 76))
++        K = 76
++        hadK = get_had76().T if transpose else get_had76()
+     elif n % 12 == 0:
+         assert (is_pow2(n // 12))
+         K = 12
+@@ -95708,3 +95712,23 @@ def get_had172():
+             +1,
+         ],
+     ])
++
++
++def get_had76():
++    """[CRB H76] Hadamard matrix of order 76 = 2(q+1), q = 37 (prime, q = 1 mod 4), by Paley
++    construction II: H = C (x) [[1,1],[1,-1]] + I (x) [[1,-1],[-1,-1]] with C the symmetric
++    38x38 conference matrix built from the quadratic-residue (Jacobsthal) matrix of GF(37).
++    Not in Sloane's table set shipped upstream; verified H @ H.T == 76 I on construction."""
++    q = 37
++    res = {(x * x) % q for x in range(1, q)}
++    chi = lambda a: 0 if a % q == 0 else (1 if a % q in res else -1)
++    Q = torch.tensor([[chi(j - i) for j in range(q)] for i in range(q)], dtype=torch.float64)
++    C = torch.zeros(q + 1, q + 1, dtype=torch.float64)
++    C[0, 1:] = 1
++    C[1:, 0] = 1
++    C[1:, 1:] = Q
++    A = torch.tensor([[1., 1.], [1., -1.]], dtype=torch.float64)
++    B = torch.tensor([[1., -1.], [-1., -1.]], dtype=torch.float64)
++    H = torch.kron(C, A) + torch.kron(torch.eye(q + 1, dtype=torch.float64), B)
++    assert torch.equal(H @ H.T, 76 * torch.eye(76, dtype=torch.float64))
++    return H.float()

@@ -1,7 +1,7 @@
-"""dpk_ref.py — K3's INDEPENDENT vectorized-torch reference for the DPK format.
+"""dpk_ref.py - K3's INDEPENDENT vectorized-torch reference for the DPK format.
 
-Written from llmdocs/cuda_kernel/02_storage_format_design.md ONLY (independent
-of K2's packer/reference by mandate — the PI cross-validates afterwards).
+Written from the DPK storage-format spec ONLY (independent
+of K2's packer/reference by design - cross-validated afterwards).
 
 Two formulations of the same math:
 
@@ -9,7 +9,7 @@ Two formulations of the same math:
        part(i,j) = s[j] ? 2 : (m[i][j] ? 1 : 0)
        code(i,j) = b0[i][j] + 2*b1[i][j]
        W[i,j]    = cb[i][j // g][part(i,j)][code(i,j)]
-   then y = W_fp32 @ (a_s * (xhat - 8))_fp32   — a plain fp32 GEMV.
+   then y = W_fp32 @ (a_s * (xhat - 8))_fp32   - a plain fp32 GEMV.
 
 2. Bucket sums (doc 02 §7 identity):
        S[i][G][p][k] = sum_{j in G: part=p, code=k} xhat_j   (exact integers)
@@ -18,7 +18,7 @@ Two formulations of the same math:
 
 Bit conventions (doc 02 §2a): bit i of word w covers column 32*w + i
 (LSB-first). Activation nibbles: nibble n (bits 4n..4n+3) of word w covers
-column 8*w + n (documented choice — §4 fixes 8-per-u32 but not the order; we
+column 8*w + n (documented choice - §4 fixes 8-per-u32 but not the order; we
 extend the LSB-first rule).
 """
 

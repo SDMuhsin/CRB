@@ -27,7 +27,7 @@ export TRANSFORMERS_OFFLINE=1
 export HF_HUB_OFFLINE=1
 
 echo "============================================"
-echo "Env — what the sbatch job sees"
+echo "Env - what the sbatch job sees"
 echo "============================================"
 for v in BILLM_DOWNLOADS_DIR HF_HOME HF_HUB_CACHE HF_DATASETS_CACHE \
          HF_HUB_OFFLINE TRANSFORMERS_OFFLINE HF_DATASETS_OFFLINE \
@@ -46,7 +46,7 @@ if [[ -d "$QWEN_DIR" ]]; then
     ls -la "$QWEN_DIR"
     echo
     echo "refs/:"
-    ls -la "$QWEN_DIR/refs" 2>/dev/null || echo "  MISSING — no refs directory"
+    ls -la "$QWEN_DIR/refs" 2>/dev/null || echo "  MISSING - no refs directory"
     if [[ -f "$QWEN_DIR/refs/main" ]]; then
         echo "refs/main contents:"
         cat "$QWEN_DIR/refs/main"
@@ -64,7 +64,7 @@ fi
 
 echo
 echo "============================================"
-echo "Test 1 — snapshot_download(local_files_only=True) resolves the dir"
+echo "Test 1 - snapshot_download(local_files_only=True) resolves the dir"
 echo "============================================"
 python - <<'PY'
 import os
@@ -85,7 +85,7 @@ PY
 
 echo
 echo "============================================"
-echo "Test 2 — AutoConfig.from_pretrained offline"
+echo "Test 2 - AutoConfig.from_pretrained offline"
 echo "============================================"
 python - <<'PY'
 import os
@@ -102,7 +102,7 @@ PY
 
 echo
 echo "============================================"
-echo "Test 3 — AutoModelForCausalLM.from_pretrained offline"
+echo "Test 3 - AutoModelForCausalLM.from_pretrained offline"
 echo "============================================"
 python - <<'PY'
 import os
@@ -122,7 +122,7 @@ PY
 
 echo
 echo "============================================"
-echo "Test 4 — C4 shard direct hf_hub_download (the approach get_redpajama"
+echo "Test 4 - C4 shard direct hf_hub_download (the approach get_redpajama"
 echo "         will use after the rewrite)"
 echo "============================================"
 python - <<'PY'
@@ -144,5 +144,5 @@ PY
 
 echo
 echo "============================================"
-echo "DONE — paste full output back"
+echo "DONE - paste full output back"
 echo "============================================"

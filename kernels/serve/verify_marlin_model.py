@@ -1,4 +1,4 @@
-"""K5a GATE G-B — Marlin-served model correctness before any perf number.
+"""K5a GATE G-B - Marlin-served model correctness before any perf number.
 
 Two parts, both required:
 
@@ -14,18 +14,18 @@ Two parts, both required:
     fp16-cast-overflow check on every captured input (bf16 -> fp16 must not
     produce inf).
 
-(2) FULL-MODEL PPL (WikiText-2, seqlen 2048, seed 0 — the protocol of every
-    prior milestone): measured twice —
+(2) FULL-MODEL PPL (WikiText-2, seqlen 2048, seed 0 - the protocol of every
+    prior milestone): measured twice -
       * resident loop (serving path; ppl_resident in serve_common), and
       * the repo's own eval_ppl_utils.qwen_eval (offloaded protocol
         implementation) as a cross-check.
     Reported as-is. Sanity bound (bug detector, not a target): PPL must be
-    < 2x FP16 reference (20.9685) — a wildly-off PPL is a bug, per tasking.
+    < 2x FP16 reference (20.9685) - a wildly-off PPL is a bug, per tasking.
 
 Exit 0 + k5_logs/gate_B_PASS.json only if all gates pass.
 
 Usage:
-  source /workspace/BiLLM2/env/bin/activate
+  source /path/to/CRB/env/bin/activate
   CUDA_VISIBLE_DEVICES=1 python -u kernels/serve/verify_marlin_model.py
 """
 
@@ -55,7 +55,7 @@ GATE_RMS = 5.1e-4           # B1 gate
 GATE_COS = 0.999999         # K5a tasking gate
 
 # 8 representative sublayers: all 4 attention shapes, gate/up, and
-# down_proj (the 3072-in shape) — early, middle and late blocks.
+# down_proj (the 3072-in shape) - early, middle and late blocks.
 GATE_LAYERS = [
     "model.layers.0.self_attn.q_proj",     # 1024 -> 2048
     "model.layers.0.self_attn.k_proj",     # 1024 -> 1024
@@ -80,7 +80,7 @@ def main():
 
     if not os.path.exists(GATE_A_MARKER):
         raise SystemExit(f"G-A marker missing ({GATE_A_MARKER}); run "
-                         "verify_marlin_pack.py first — G-B consumes its "
+                         "verify_marlin_pack.py first - G-B consumes its "
                          "verified artifacts.")
 
     dev = torch.device("cuda:0")

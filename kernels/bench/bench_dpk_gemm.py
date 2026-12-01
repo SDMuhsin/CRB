@@ -1,23 +1,23 @@
-"""bench_dpk_gemm.py — DPK W2A4 tensor-core GEMM vs the Marlin INT4 baseline.
+"""bench_dpk_gemm.py - DPK W2A4 tensor-core GEMM vs the Marlin INT4 baseline.
 
 For each Qwen3-relevant shape (K=infeatures=C, N=outfeatures=R), batch
 M in {16, 128, 2048} and codebook group size g in {512, C}:
   1. Generates spec-conformant synthetic DPK artifacts + batched A4
      activations (kernels/cuda/gen_synthetic.py).
   2. CERTIFIES correctness first (fp32 norm-rel vs reference GEMM + bf16
-     mismatch + determinism) — numbers are only reported for a kernel that
+     mismatch + determinism) - numbers are only reported for a kernel that
      passes its gates in-run.
   3. Measures: packed weight bytes -> bpw (must be IDENTICAL to K3's GEMV
-     numbers — same streams, asserted against results_dpk_gemv.json), peak
+     numbers - same streams, asserted against results_dpk_gemv.json), peak
      CUDA memory delta during the call (must equal the Y tensor exactly: NO
      hidden workspaces, the global-dequant ban is enforced by measurement),
      latency (time_kernel).
   4. RE-RUNS Marlin (patched build, sym g=128) at the SAME M on the same
-     shape — same recipe as bench_int4_baseline.py — and reports side by
+     shape - same recipe as bench_int4_baseline.py - and reports side by
      side (weight bytes, peak delta, latency).
 
 Activation-side accounting (Req 3 => Req 1 margin): our packed A4 input is
-M*C/2 bytes vs Marlin's fp16 X at M*C*2 bytes — a 4x input-activation saving,
+M*C/2 bytes vs Marlin's fp16 X at M*C*2 bytes - a 4x input-activation saving,
 reported per config (it is real resident-memory margin at model scale).
 
 REQUIREMENT-1 CHECK at GEMM scale: packed weight bytes < Marlin weight bytes
@@ -26,8 +26,8 @@ K0-1 expected-fail bootstrap config and is not benched here (K3 already
 reports it; g in {512, C} are the Req-1 serving candidates).
 
 Run:
-  source /workspace/BiLLM2/env/bin/activate
-  CUDA_VISIBLE_DEVICES=0 python /workspace/BiLLM2/kernels/bench/bench_dpk_gemm.py
+  source /path/to/CRB/env/bin/activate
+  CUDA_VISIBLE_DEVICES=0 python /path/to/CRB/kernels/bench/bench_dpk_gemm.py
 """
 
 import json
@@ -68,7 +68,7 @@ def round_gran(b):
 
 
 def load_k3_weight_bytes():
-    """K3 GEMV weight bytes per (K, N, g) — ours must be identical (same streams)."""
+    """K3 GEMV weight bytes per (K, N, g) - ours must be identical (same streams)."""
     out = {}
     if os.path.exists(GEMV_JSON):
         with open(GEMV_JSON) as f:
@@ -274,7 +274,7 @@ def main():
         "warm_loop_1000_calls_reserved_growth_bytes": int(res_growth),
         "worst_latency_ratio_vs_marlin": worst_ratio,
         "activation_note": "A4 input activations are M*C/2 bytes vs Marlin's "
-                           "fp16 M*C*2 bytes (4x smaller) — real Req-1 margin "
+                           "fp16 M*C*2 bytes (4x smaller) - real Req-1 margin "
                            "at model scale, legitimate under Req 3 (W2A4).",
     }
     with open(OUT_JSON, "w") as f:

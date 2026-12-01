@@ -1,4 +1,4 @@
-"""PI cross-validation: K2's real Qwen3-0.6B DPK dumps through K3's CUDA kernel.
+"""Cross-validation: K2's real Qwen3-0.6B DPK dumps through K3's CUDA kernel.
 
 Two independently-implemented stacks of doc 02 (K2: packer/unpacker/reference;
 K3: CUDA kernel + its own reference) meet here for the first time. Checks per layer:

@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================================
-# diagnose_pb_llm_compute.sh — run on Nibi LOGIN NODE. Submits ONE small
+# diagnose_pb_llm_compute.sh - run on Nibi LOGIN NODE. Submits ONE small
 # sbatch job (10 min, 1g.10gb) that reproduces PB-LLM's crashing call path
 # on a compute node, in isolation, with no other cache-access contention.
 #
@@ -16,11 +16,11 @@
 #   1. Print compute-node identity + module environment + env-var snapshot.
 #   2. Walk the Qwen3-1.7B cache from the compute node's filesystem view:
 #      refs/main, snapshot dir, every tracked file, blob link resolution.
-#   3. Reproduce PB-LLM's `get_model("Qwen/Qwen3-1.7B")` — AutoConfig first,
+#   3. Reproduce PB-LLM's `get_model("Qwen/Qwen3-1.7B")` - AutoConfig first,
 #      then the full AutoModelForCausalLM.from_pretrained with PB-LLM's
 #      exact kwargs. Prints success or full traceback.
 #   4. If the AutoModel call fails, re-attempt with local_files_only=True
-#      and with cache_dir pointed directly at the snapshot hash — narrows
+#      and with cache_dir pointed directly at the snapshot hash - narrows
 #      whether the issue is HF hub resolution or the cache itself.
 #
 # Read-only. No cache mutation. No overlap with the actual benchmark queue.
@@ -37,7 +37,7 @@ REPO="$(pwd)"
 ACCOUNT="${BILLM_ACCOUNT:-rrg-seokbum}"    # adjust if your default differs
 
 if [[ ! -f "${REPO}/sbatch/run_qwen_1.7b_benchmark.sh" ]]; then
-    echo "FATAL: run this from the BiLLM2 repo root."
+    echo "FATAL: run this from the CRB repo root."
     exit 1
 fi
 
@@ -65,7 +65,7 @@ set -u
 module load gcc arrow scipy-stack cuda cudnn
 source ./env/bin/activate
 
-# Cache routing — mirrors the benchmark scripts exactly.
+# Cache routing - mirrors the benchmark scripts exactly.
 if [[ -n "\${SCRATCH:-}" && -d "\${SCRATCH}" ]]; then
     CACHE_ROOT="\$SCRATCH/billm2_cache"
 else

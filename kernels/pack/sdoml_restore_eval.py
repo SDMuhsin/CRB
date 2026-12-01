@@ -1,4 +1,4 @@
-"""SDOML restore-eval harness — reproduce an SDOML dump's own PPL bitwise.
+"""SDOML restore-eval harness - reproduce an SDOML dump's own PPL bitwise.
 
 Mirrors the K33 `--restore-dpk` pattern in doml_group_refit.py (main_restore),
 adapted to the SDOML BASE container `<layer_name>.sdpk.safetensors`
@@ -32,7 +32,7 @@ import sys
 import time
 
 REPO = os.environ.get("CRB_REPO") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-VERIFY_DIR = os.path.join(REPO, "llmdocs", "cuda_kernel", "verify")
+VERIFY_DIR = os.path.join(REPO, "logs", "cuda_kernel", "verify")
 
 # Must be set before run.py / csv_utils are imported (redirect the bench CSV so
 # a restore/eval never pollutes the main results CSV).
@@ -56,7 +56,7 @@ EXPECTED_SUBLAYERS = 196            # recomputed after model resolution
 
 def build_run_argv(device, manifest_argv=None):
     """The dump run's argv with --device substituted. Prefers the argv the
-    manifest recorded (the exact run that produced the dump — 2026-07-20);
+    manifest recorded (the exact run that produced the dump - 2026-07-20);
     legacy dumps without one fall back to the original 0.6B s=0.5 argv."""
     if manifest_argv:
         argv = ["run.py"] + list(manifest_argv)
@@ -91,7 +91,7 @@ def main_restore(args):
     if args.model and man_model and args.model != man_model:
         raise SystemExit(
             f"SDRESTORE FATAL: --model {args.model} != dump manifest model "
-            f"{man_model} — refusing to mix models")
+            f"{man_model} - refusing to mix models")
     global MODEL_NAME, EXPECTED_SUBLAYERS
     MODEL_NAME = args.model or man_model or DEFAULT_MODEL
     from transformers import AutoConfig
@@ -115,7 +115,7 @@ def main_restore(args):
         if method != "sdoml":
             raise RuntimeError(
                 f"SDRESTORE: expected an sdoml sublayer, got method={method} "
-                f"— restore mode only supports the standard sdoml run")
+                f"- restore mode only supports the standard sdoml run")
         gname = getattr(self.layer, "global_name", None)
         assert gname is not None and gname.startswith(MODEL_NAME), gname
         layer_name = gname[len(MODEL_NAME):]
@@ -153,11 +153,11 @@ def main_restore(args):
     def _guarded_eval(*a, **kw):
         if state["n"] != EXPECTED_SUBLAYERS:
             print(f"SDRESTORE FATAL: eval reached with only {state['n']}/"
-                  f"{EXPECTED_SUBLAYERS} sublayers restored — aborting before "
+                  f"{EXPECTED_SUBLAYERS} sublayers restored - aborting before "
                   f"any PPL is computed.", file=sys.stderr, flush=True)
             os._exit(3)
         print(f"SDRESTORE: all {state['n']}/{EXPECTED_SUBLAYERS} sublayers "
-              f"restored — proceeding to the standard eval.", flush=True)
+              f"restored - proceeding to the standard eval.", flush=True)
         return _orig_eval(*a, **kw)
 
     eval_utils.evaluate_and_log_all = _guarded_eval
@@ -168,7 +168,7 @@ def main_restore(args):
     def _watchdog():
         time.sleep(300)
         if state["n"] == 0:
-            print("SDRESTORE FATAL: no restores after 300 s — patch dead; "
+            print("SDRESTORE FATAL: no restores after 300 s - patch dead; "
                   "aborting.", file=sys.stderr, flush=True)
             os._exit(17)
 
@@ -192,7 +192,7 @@ def main_restore(args):
     except SystemExit as e:
         if e.code not in (0, None):
             err = f"SystemExit({e.code})"
-    except Exception as e:  # noqa: BLE001 — recorded, then re-raised via exit
+    except Exception as e:  # noqa: BLE001 - recorded, then re-raised via exit
         import traceback
         err = repr(e)
         traceback.print_exc()

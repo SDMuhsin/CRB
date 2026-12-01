@@ -1,4 +1,4 @@
-"""ARC-4B RCA — per-question ARC probe.
+"""ARC-4B RCA - per-question ARC probe.
 
 Runs the EXACT eval_arc.py scoring procedure (0-shot, length-normalized
 completion log-likelihood, same tokenizer path, same truncation rule) but
@@ -11,7 +11,7 @@ Model configurations:
     --restore doml:<dir>    : load every <layer>.wq.safetensors over the FP
                               model (K31/DOML dump layout)
     --restore tq:<dir>      : load every <layer>.wq.safetensors AND
-                              norms.safetensors (AWQ-mutated RMSNorms — a TQ
+                              norms.safetensors (AWQ-mutated RMSNorms - a TQ
                               restore without norms is silently WRONG)
 
 Output: JSON with meta + one record per question.
@@ -52,7 +52,7 @@ def _blk_of(name):
 
 
 def _fp_col_picker(fp_cols, dump_dir):
-    """fp_cols: 'topk:<k>[:<seed>]' | 'rand:<k>:<seed>' — per down_proj,
+    """fp_cols: 'topk:<k>[:<seed>]' | 'rand:<k>:<seed>' - per down_proj,
     columns to KEEP FP16 (values restored after the wq copy). topk = the k
     largest-Ex2 (wt2-calib actstats) input columns = the massive-activation
     sink columns; rand = k uniform columns EXCLUDING the top-k (bystander
@@ -86,9 +86,9 @@ def apply_restore(model, spec, fp_blocks=None, q_blocks=None, fp_pat=None,
     """spec: 'none' | 'doml:<dir>' | 'tq:<dir>'. Returns n_loaded.
 
     Transplant filters (block indices):
-      fp_blocks — blocks to KEEP FP16 (their wq files are skipped);
-      q_blocks  — if given, ONLY these blocks are quantized;
-      fp_cols   — 'topk:<k>' / 'rand:<k>:<seed>': per mlp.down_proj, keep
+      fp_blocks - blocks to KEEP FP16 (their wq files are skipped);
+      q_blocks  - if given, ONLY these blocks are quantized;
+      fp_cols   - 'topk:<k>' / 'rand:<k>:<seed>': per mlp.down_proj, keep
                   these input COLUMNS FP16 (see _fp_col_picker).
     """
     if spec == "none":
@@ -136,7 +136,7 @@ def apply_restore(model, spec, fp_blocks=None, q_blocks=None, fp_pat=None,
         norms_path = os.path.join(dump_dir, "norms.safetensors")
         if not os.path.exists(norms_path):
             raise SystemExit(
-                f"TQ restore REFUSED: {norms_path} missing — AWQ folded "
+                f"TQ restore REFUSED: {norms_path} missing - AWQ folded "
                 f"scales into RMSNorm weights; restoring Linears alone "
                 f"produces a wrong model.")
         with safe_open(norms_path, framework="pt", device="cpu") as f:
@@ -220,7 +220,7 @@ def main():
                     help="substring: sublayers matching it KEEP FP16 "
                          "(e.g. 'mlp.down_proj')")
     ap.add_argument("--fp-cols", default=None,
-                    help="'topk:<k>' or 'rand:<k>:<seed>' — per down_proj, "
+                    help="'topk:<k>' or 'rand:<k>:<seed>' - per down_proj, "
                          "keep k input columns FP16 (topk = by wt2-calib "
                          "Ex2 = sink columns; rand = bystander control)")
     ap.add_argument("--out", required=True)

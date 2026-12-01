@@ -1,6 +1,6 @@
-// dpk_gemv.cu — W2A4 bucket-popcount GEMV (M=1) on the DPK format.
+// dpk_gemv.cu - W2A4 bucket-popcount GEMV (M=1) on the DPK format.
 //
-// Implements EXACTLY the algorithm of llmdocs/cuda_kernel/02_storage_format_design.md §7:
+// Implements EXACTLY the algorithm of the DPK storage-format spec §7:
 //
 //   y_i = a_s * sum_G sum_p sum_k cb[i][G][p][k] * (S[p][k] - 8*N[p][k])
 //   S[p][k] = sum_{j in G: part=p, code=k} xhat_j ;  N[p][k] = |{j in G: part=p, code=k}|
@@ -10,7 +10,7 @@
 //   * code(i,j) = b0 + 2*b1 ; part(i,j) = s ? 2 : (m ? 1 : 0)   [0=bulk P1, 1=tail P2, 2=salient P3]
 //   * activations: unsigned nibbles xhat = clamp(round(x/a_s),-8,7)+8, 8 per u32,
 //     nibble n (bits 4n..4n+3) of word w covers column 8*w + n (LSB-first, documented
-//     choice consistent with §2a — §4 does not spell out nibble order)
+//     choice consistent with §2a - §4 does not spell out nibble order)
 //   * cb layout: cbdtype[R][NG][3][4], partitions ordered (P1,P2,P3), levels ascending
 //
 // Thread mapping (doc 02 §7):
@@ -25,7 +25,7 @@
 //   * g (columns per codebook group) is a runtime parameter: GC = g/32 chunks.
 //
 // NO global memory is allocated or written except the output tensor(s); dequant
-// never materializes — everything happens in registers/shared (accountability
+// never materializes - everything happens in registers/shared (accountability
 // protocol of 00_OBJECTIVE_AND_REQUIREMENTS.md).
 //
 // Debug entry: same accumulation, but folds the exact int32 S/N per (row,group)

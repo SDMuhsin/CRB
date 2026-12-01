@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Phase 6: Convert Qwen3-8B HF snapshot -> bf16 GGUF (~16 GB) for the 8B
 # scale-up verification. Mainline convert_hf_to_gguf.py in the MAIN venv
-# (transformers 5.3.0 — worked clean for 0.6B in Phase 2).
+# (transformers 5.3.0 - worked clean for 0.6B in Phase 2).
 # NO f16 copy at 8B (saves 16 GB + an hour): the BF16 GGUF is the anchor for
-# both frameworks (ik loads mainline GGUFs directly — verified in Phase 4).
+# both frameworks (ik loads mainline GGUFs directly - verified in Phase 4).
 # Skip-if-done: exits early when the output GGUF already exists non-empty.
 set -euo pipefail
 

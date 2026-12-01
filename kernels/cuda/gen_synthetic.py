@@ -1,9 +1,9 @@
-"""gen_synthetic.py — spec-conformant synthetic DPK test-vector generator (K3's own).
+"""gen_synthetic.py - spec-conformant synthetic DPK test-vector generator (K3's own).
 
-Generates random DPK-format artifacts per llmdocs/cuda_kernel/02_storage_format_design.md:
+Generates random DPK-format artifacts per the DPK storage-format spec:
   * s bitmap built COLUMN-WISE PER 128-BLOCK (§2: "1 = salient column ... from the
     per-128-block search"), with realistic n_sal per block around the V1-measured
-    f3 ~= 0.21 (median 29/block, search cap 49) — plus blocks at 0 and at the cap.
+    f3 ~= 0.21 (median 29/block, search cap 49) - plus blocks at 0 and at the cap.
   * m plane element-wise, 0 (don't-care per §2) at salient columns, 0 at pad columns.
   * b0/b1 planes uniform random bits (zero at pad columns).
   * cb: random levels SORTED ASCENDING per (row, group, partition) (§2), bf16.
@@ -11,12 +11,12 @@ Generates random DPK-format artifacts per llmdocs/cuda_kernel/02_storage_format_
   * C_orig < C padding per §3: pad cols b0=b1=m=s=0, xhat=8.
 
 Adversarial variants (all still §3-conformant unless flagged):
-  * all_bucket_p1q0  — every weight lands in bucket (P1, code 0)
-  * all_bucket_p3q3  — every real column salient with code 3 (pad cols stay P1q0)
-  * empty_partitions — some groups have no salient columns (P3 empty), some
+  * all_bucket_p1q0  - every weight lands in bucket (P1, code 0)
+  * all_bucket_p3q3  - every real column salient with code 3 (pad cols stay P1q0)
+  * empty_partitions - some groups have no salient columns (P3 empty), some
     (row, group)s have m=0 everywhere (P2 empty), one group all-salient
     (P1+P2 empty there)
-  * garbage_m_at_salient — SPEC-VIOLATING m=1 under salient columns; the §3
+  * garbage_m_at_salient - SPEC-VIOLATING m=1 under salient columns; the §3
     invariant makes m don't-care there, so kernel/reference must be insensitive.
     Used only in the robustness check, flagged in meta.
 """

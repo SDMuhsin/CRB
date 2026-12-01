@@ -1,20 +1,20 @@
 #!/bin/bash
 # ============================================================================
-# diagnose_pb_llm_cache.sh — run on Nibi LOGIN NODE.
+# diagnose_pb_llm_cache.sh - run on Nibi LOGIN NODE.
 #
 # Goal: understand why pb-llm (jobs 12539877, 12539889) crashed with
 # `LocalEntryNotFoundError` on Qwen3-1.7B and Qwen3-4B while every other
 # job that loaded the same model at the same time succeeded.
 #
 # This script is read-only. It does NOT mutate the cache, submit jobs,
-# or install anything. Output is plain text — rsync the script's stdout
+# or install anything. Output is plain text - rsync the script's stdout
 # back to the dev-box for analysis.
 #
 # Usage:
-#   cd /home/sdmuhsin/projects/def-seokbum/sdmuhsin/CRB   (or repo root on Nibi)
+#   cd /path/to/CRB   (or repo root on Nibi)
 #   ./sbatch/diagnose_pb_llm_cache.sh 2>&1 | tee ./logs/diagnose_pb_llm_cache.log
 #
-# Safe to run repeatedly. Fits in the 16 GB login-node cgroup — only
+# Safe to run repeatedly. Fits in the 16 GB login-node cgroup - only
 # loads AutoConfig (small JSON), not model weights.
 # ============================================================================
 
@@ -64,7 +64,7 @@ for model_short in 0.6B 1.7B 4B 8B; do
     echo "Path: ${hf_dir}"
 
     if [[ ! -d "${hf_dir}" ]]; then
-        echo "  (not present — model not warmed on this host)"
+        echo "  (not present - model not warmed on this host)"
         continue
     fi
 
@@ -157,7 +157,7 @@ if [[ -f ./env/bin/activate ]]; then
     source ./env/bin/activate
     echo "Activated venv: $(which python)"
 else
-    echo "WARNING: ./env/bin/activate not found — using system python: $(which python)"
+    echo "WARNING: ./env/bin/activate not found - using system python: $(which python)"
 fi
 
 export BILLM_DOWNLOADS_DIR="${DOWNLOADS_DIR}"
@@ -204,7 +204,7 @@ from transformers import AutoConfig, AutoTokenizer
 
 for m in MODELS:
     print(f"\n=== {m} ===")
-    # AutoConfig — this is the exact call that fails in pb-llm's traceback.
+    # AutoConfig - this is the exact call that fails in pb-llm's traceback.
     try:
         cfg = AutoConfig.from_pretrained(
             m, cache_dir=cache_dir, use_safetensors=True,
@@ -216,7 +216,7 @@ for m in MODELS:
         traceback.print_exc(limit=3)
         continue
 
-    # AutoTokenizer — also runs inside pb-llm's load path (datautils.get_tokenizer).
+    # AutoTokenizer - also runs inside pb-llm's load path (datautils.get_tokenizer).
     # Tokenizer.from_pretrained does NOT accept cache_dir in some runners;
     # falls back to HF_HUB_CACHE.
     try:
@@ -226,7 +226,7 @@ for m in MODELS:
         print(f"  AutoTokenizer.from_pretrained: FAIL {type(e).__name__}: {e}")
         traceback.print_exc(limit=3)
 
-    # AutoTokenizer WITHOUT cache_dir — this is what datautils.get_tokenizer
+    # AutoTokenizer WITHOUT cache_dir - this is what datautils.get_tokenizer
     # does in the project. It falls through to HF_HUB_CACHE.
     try:
         tok = AutoTokenizer.from_pretrained(m, use_fast=True)
@@ -258,7 +258,7 @@ if command -v squeue >/dev/null 2>&1; then
 fi
 
 # ----------------------------------------------------------------------------
-# Section 4: pb-llm-specific — ./downloads symlink + DOWNLOAD_{model} path
+# Section 4: pb-llm-specific - ./downloads symlink + DOWNLOAD_{model} path
 # ----------------------------------------------------------------------------
 echo ""
 echo "============================================================================"
@@ -281,7 +281,7 @@ for m in "Qwen/Qwen3-0.6B" "Qwen/Qwen3-1.7B" "Qwen/Qwen3-4B" "Qwen/Qwen3-8B"; do
     if [[ -e "${p}" ]]; then
         echo "  ${p}: EXISTS ($(stat -c '%s bytes, type=%F' "${p}" 2>/dev/null))"
     else
-        echo "  ${p}: absent (expected — torch.save path is commented out in run.py)"
+        echo "  ${p}: absent (expected - torch.save path is commented out in run.py)"
     fi
 done
 

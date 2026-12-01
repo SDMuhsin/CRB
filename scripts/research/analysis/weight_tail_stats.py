@@ -10,7 +10,7 @@ For every decoder-layer linear, group columns by 128 (TQ-matched) and compute:
   - best shrink c distribution (median)
 """
 import sys
-sys.path.insert(0, '/workspace/CRB')
+sys.path.insert(0, '/path/to/CRB')
 import torch
 
 MODELS = [

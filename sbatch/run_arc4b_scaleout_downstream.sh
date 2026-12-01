@@ -1,10 +1,10 @@
 #!/bin/bash
 # ============================================================================
-# ARC-4B campaign — honest-DOML DOWNSTREAM at small scales (Nibi)
+# ARC-4B campaign - honest-DOML DOWNSTREAM at small scales (Nibi)
 #   Qwen3-0.6B / Llama-3.2-1B / Qwen3-1.7B
 # ============================================================================
 #
-# Sister script to run_qwen_4b_benchmark.sh / run_arc4b_graft_grid.sh — SAME
+# Sister script to run_qwen_4b_benchmark.sh / run_arc4b_graft_grid.sh - SAME
 # module order, cache-root logic, offline env, GRES names, sanity gates.
 #
 # Purpose: the April per-model CSVs already hold TesseraQ (paper-exact
@@ -22,13 +22,13 @@
 # appending eval rows to results/arc4b_hpc.csv.
 #
 # λ per model: 0.6B 7e-5 (ship 2.2299) · 1.7B 1.6e-4 (ship 2.1997) ·
-# Llama-3.2-1B 1e-4 (INTERPOLATED — first K31 run on Llama; honest bpw is
+# Llama-3.2-1B 1e-4 (INTERPOLATED - first K31 run on Llama; honest bpw is
 # measured in-job and gated by log inspection, expected ~2.1-2.3).
 #
 # PREREQUISITES ON NIBI: branch code synced via git (kernels/pack/ with the
 # model-parameterized K31 tools + --eval-arc/--eval-mmlu/--eval-hellaswag
 # restore flags). Model snapshots must already be in $SCRATCH/billm2_cache
-# (they are — the April jobs used them; gates below re-verify).
+# (they are - the April jobs used them; gates below re-verify).
 #
 # Usage:
 #   ./sbatch/run_arc4b_scaleout_downstream.sh                  # submit all 3
@@ -68,7 +68,7 @@ GPU_FULL="--gres=gpu:h100:1"                              # full 80 GB H100
 # model | short | snapshot_dirname | lambda | dump_name | time | expected_bpw
 variants=(
     "Qwen/Qwen3-0.6B|qwen3_06b|models--Qwen--Qwen3-0.6B|7e-5|qwen3-0.6b/k31-rdsplit-lam7e-5-g256|4:00:00|2.2299"
-    "meta-llama/Llama-3.2-1B|llama3_1b|models--meta-llama--Llama-3.2-1B|1e-4|llama3-1b/k31-rdsplit-lam1e-4-g256|4:30:00|~2.1-2.3 (first Llama K31 run — measured in-job)"
+    "meta-llama/Llama-3.2-1B|llama3_1b|models--meta-llama--Llama-3.2-1B|1e-4|llama3-1b/k31-rdsplit-lam1e-4-g256|4:30:00|~2.1-2.3 (first Llama K31 run - measured in-job)"
     "Qwen/Qwen3-1.7B|qwen3_17b|models--Qwen--Qwen3-1.7B|1.6e-4|qwen3-1.7b/k31-rdsplit-lam16e-5-g256|6:30:00|2.1997"
 )
 
@@ -94,7 +94,7 @@ for spec in "${variants[@]}"; do
     # NOTE: if the base dump already exists with 252/196 wq files (resubmit
     # after a partial run), the quantize stage is skipped.
     python_cmd="if [ -f $atuned_dump/manifest.json ]; then \\
-        echo 'atuned dump exists — skipping quantize+tunes'; \\
+        echo 'atuned dump exists - skipping quantize+tunes'; \\
     else \\
         python -u kernels/pack/doml_group_refit.py --run --g 256 \\
             --codebook-dtype float8_e4m3fn --cb-weight hdiag \\
@@ -108,7 +108,7 @@ for spec in "${variants[@]}"; do
     fi \\
     && python kernels/pack/k29_honest_bpw.py --dir $atuned_dump \\
        | tee /dev/stderr | grep 'HONEST bpw' \\
-    && echo \"GATE: expected bpw $expected_bpw — verify the line above\" \\
+    && echo \"GATE: expected bpw $expected_bpw - verify the line above\" \\
     && python -u kernels/pack/doml_group_refit.py --run \\
         --restore-dpk $atuned_dump --model $model \\
         --eval-extra-ppl --eval-arc --eval-mmlu --eval-hellaswag"
@@ -128,7 +128,7 @@ $account_line
 
 module load gcc arrow scipy-stack cuda cudnn
 source ./env/bin/activate
-# Do NOT set PYTHONNOUSERSITE=1 — the venv legitimately borrows packages
+# Do NOT set PYTHONNOUSERSITE=1 - the venv legitimately borrows packages
 # from \$HOME/.local/. The torchvision/torchaudio ABI crash was fixed in
 # ./sbatch/fix_venv_torchvision.sh.
 
@@ -190,11 +190,11 @@ echo "Python:             \$(which python)"
 python --version
 echo "CUDA_VISIBLE_DEVICES=\$CUDA_VISIBLE_DEVICES"
 python -c "from transformers.models.qwen3 import Qwen3ForCausalLM; import transformers; print('transformers', transformers.__version__)" || {
-    echo "FATAL: Qwen3ForCausalLM not importable — transformers is too old (<4.51)."
+    echo "FATAL: Qwen3ForCausalLM not importable - transformers is too old (<4.51)."
     exit 1
 }
 ls -d "\$BILLM_DOWNLOADS_DIR"/$snap_dir 2>/dev/null || {
-    echo "FATAL: no $snap_dir snapshot under \$BILLM_DOWNLOADS_DIR — run ./sbatch/download_cache.sh first."
+    echo "FATAL: no $snap_dir snapshot under \$BILLM_DOWNLOADS_DIR - run ./sbatch/download_cache.sh first."
     exit 1
 }
 for _refs in "\$BILLM_DOWNLOADS_DIR"/$snap_dir/refs/main; do
@@ -205,11 +205,11 @@ for _refs in "\$BILLM_DOWNLOADS_DIR"/$snap_dir/refs/main; do
 done
 # Campaign-specific gate: branch code must be synced (git).
 python kernels/pack/doml_group_refit.py --help 2>/dev/null | grep -q "rd-split" || {
-    echo "FATAL: doml_group_refit.py has no --rd-split — pull the arc-downstream-rca branch code."
+    echo "FATAL: doml_group_refit.py has no --rd-split - pull the arc-downstream-rca branch code."
     exit 1
 }
 python kernels/pack/doml_group_refit.py --help 2>/dev/null | grep -q "eval-mmlu" || {
-    echo "FATAL: doml_group_refit.py has no --eval-mmlu — pull the arc-downstream-rca branch code."
+    echo "FATAL: doml_group_refit.py has no --eval-mmlu - pull the arc-downstream-rca branch code."
     exit 1
 }
 mkdir -p "\$(dirname $base_dump)"

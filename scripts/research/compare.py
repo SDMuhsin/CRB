@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Compare a candidate DOML variant's eval against the DOML baseline and TesseraQ.
 Usage: compare.py <model:06b|17b|l1b> <tag>
-Reads /scratch/ckp908/crb/logs/rerun/<tag>_eval.csv (+ _bpw.log for honest bpw).
+Reads /path/to/scratch/logs/rerun/<tag>_eval.csv (+ _bpw.log for honest bpw).
 Prints the 7 metrics with: candidate, baseline (delta), TesseraQ (WIN/lose vs the goal).
 Goal = beat TesseraQ on ALL 7 (PPL lower better; accuracy higher better)."""
 import csv, sys, os, re
 
-LOG = "/scratch/ckp908/crb/logs/rerun"
+LOG = "/path/to/scratch/logs/rerun"
 # metric key -> (csv dataset, csv metric, lower_is_better)
 METRICS = [
     ("wt2", "wikitext2", "perplexity", True),

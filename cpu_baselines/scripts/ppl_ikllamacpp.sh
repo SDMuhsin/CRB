@@ -13,7 +13,7 @@ IK_DIR="$ROOT/temp/ik_llama.cpp"
 GGUF_DIR="$ROOT/downloads/cpu_baselines/ik_llama.cpp"
 ML_DIR="$ROOT/downloads/cpu_baselines/llama.cpp"
 TEST="$ROOT/downloads/cpu_baselines/calib/wt2_test.raw"
-LOG_DIR="$ROOT/llmdocs/cpu_kernel/verify/cpu_baseline_logs"
+LOG_DIR="$ROOT/logs/cpu_kernel/verify/cpu_baseline_logs"
 PROGRESS="$LOG_DIR/ikllamacpp_ppl_progress.log"
 
 MODELS=(F16 Q4_K_M Q4_0 IQ4_KS IQ3_K Q2_K IQ2_KL IQ2_K IQ2_XS IQ2_KS IQ2_KT IQ2_XXS)

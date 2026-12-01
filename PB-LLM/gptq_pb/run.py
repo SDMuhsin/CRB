@@ -82,7 +82,7 @@ def quant_sequential(model, dataloader, dev):
         # Widened from "huggyllama" check (only matched huggyllama/llama-7b);
         # now matches meta-llama/Llama-3.2-1B, NousResearch/Llama-2-7b-hf, etc.
         # All LLaMA-family decoders share the same model.layers / embed_tokens
-        # / norm structure — same handling applies.
+        # / norm structure - same handling applies.
         layers = model.model.layers
         model.model.embed_tokens = model.model.embed_tokens.to(dev)
         model.model.norm = model.model.norm.to(dev)
@@ -259,7 +259,7 @@ if __name__ == "__main__":
     # which fail under HF_HUB_OFFLINE=1 (Phase-15 fixed this in the project-
     # root datautils.py only). The shadowed `datautils` module then leaks into
     # `eval_utils._eval_ppl_one` (which does `from datautils import get_loaders`),
-    # so PPL eval for c4 + ptb fails too — see traceback in
+    # so PPL eval for c4 + ptb fails too - see traceback in
     # logs/qwen3_06b_pb-llm_12817162.err.
     #
     # Fix: prepend the project root to sys.path BEFORE the star-import so

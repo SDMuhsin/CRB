@@ -1,12 +1,12 @@
-# DOML prefill GEMM (P3) — slab-convert + VNNI
+# DOML prefill GEMM (P3) - slab-convert + VNNI
 
 `C[y][r] = sum_j W[r,j] * X[y,j]` for ny=512 activation rows, with `W` in the
-FROZEN v2 i8 fused row-slab (`kernels/cpu/gemv2/`, 2.6535 bpw resident —
+FROZEN v2 i8 fused row-slab (`kernels/cpu/gemv2/`, 2.6535 bpw resident -
 reused via includes, not forked). This is ik_llama.cpp's own prefill duality
 (decode reads the packed format, prefill converts to int8 panels + runs a
 `vpdpbusd` GEMM) with a **rounding-free** conversion: the slab already stores
 the int8 levels (u8 = q+128, pack-time, gate-checked), so the panel bytes are
-bitwise the slab's cb-record levels selected by the decoded idx stream —
+bitwise the slab's cb-record levels selected by the decoded idx stream -
 no second weight rounding (ik re-rounds IQ2_KL → Q8_K_R16 on the fly, ~0.45%
 extra RMS in their shipped prefill numerics).
 
@@ -14,11 +14,11 @@ Pipeline per call (all inside the timed region):
 
 1. **Activation quant** (y-sliced over threads): fp32 → s8 per 256-group,
    `id = 127/amax`, RNE, plus `dx` and `128*dx*bsum` fixup terms. Stored in
-   the panel-matched k-step order — which is the NATURAL dword order of
+   the panel-matched k-step order - which is the NATURAL dword order of
    `packs_epi32`+`packs_epi16` (both are the same 4x4 dword transpose), so
    the quantizer needs no shuffle. One pool barrier.
 2. **Panel conversion** (16-row-group slices, strip-blocked to stay in L2,
-   default cap 256 KB/thread — env `DOML3_STRIP_KB`): the P2c idx decode
+   default cap 256 KB/thread - env `DOML3_STRIP_KB`): the P2c idx decode
    (pdep b1/m expansion, merge-mask idx, cb record = the vpermb table), but
    the vpermb result is 4x16-dword-transposed and stored as Q8_K_R16-style
    16-row interleaved lines + fp32 scales. Transient WORKING MEMORY, never
@@ -34,7 +34,7 @@ Pipeline per call (all inside the timed region):
 ## Build
 
 ```
-cd /workspace/BiLLM2
+cd /path/to/CRB
 make -C kernels/cpu     # adds gemm/{gemm_test,gemm_bench}; check make's exit code
 ```
 
@@ -64,7 +64,7 @@ evidence, pinned pool threads, pack first-touch by the CONVERT ownership
 (16-row-group slices), inline fp64 correctness check. fp32 activations are
 generated outside; the int8 activation quantization runs INSIDE the timed
 region every call (bench_ik quantizes its Q8_K activations OUTSIDE its timed
-region — the paired comparison is conservative against us by that cost; the
+region - the paired comparison is conservative against us by that cost; the
 `--split` diagnostic reports the quant/convert/GEMM phase medians).
 
 ```
@@ -73,13 +73,13 @@ region — the paired comparison is conservative against us by that cost; the
 ./kernels/cpu/gemm/gemm_bench --sweep        # 5 shapes x ny=512 x {24,48}t
 ```
 
-## Citable-run protocol (shared box — numbers only from logs)
+## Citable-run protocol (shared box - numbers only from logs)
 
 Paired same-window rounds, alternating order, hog 102400 before first-touch
 every round, evidence (uptime + 10-s busy% + pgrep) per round:
 
 ```
-./kernels/cpu/gemm/run_p3_checkpoint.sh  # brief's mid-build checkpoint:
+./kernels/cpu/gemm/run_p3_checkpoint.sh  # mid-build checkpoint:
                                          # 2048x1024 ny=512 24t vs bench_ik
                                          # iq2_kl (+ --split diagnostic)
 ./kernels/cpu/gemm/run_p3_paired.sh      # full G-SPEED-P3 matrix: 5 shapes x
@@ -87,7 +87,7 @@ every round, evidence (uptime + 10-s busy% + pgrep) per round:
 python3 kernels/cpu/gemm/parse_p3.py <log>
 ```
 
-Logs land in `llmdocs/cpu_kernel_rnd/verify/p3/`. SMOKE numbers are never
+Logs land in `logs/cpu_kernel_rnd/verify/p3/`. SMOKE numbers are never
 citable.
 
 ## Files

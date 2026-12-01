@@ -20,7 +20,7 @@ for dataset in wikitext2; do
                 --gpus=1 \
                 --mem=128000M \
                 --time=3-00:00 \
-                --chdir=/scratch/sdmuhsin/BiLLM2 \
+                --chdir=/path/to/CRB \
                 --output=baseline-${bits}-${model_filename}-${dataset}-%N-%j.out \
                 --wrap="
                     export TRANSFORMERS_CACHE=\"./downloads\"

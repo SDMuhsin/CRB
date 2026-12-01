@@ -11,7 +11,7 @@ source scripts/env/env_common.sh
 
 SLICE="$1"; JOBFILE="$2"
 MODEL="meta-llama/Llama-3.2-1B"
-LOGDIR=/scratch/ckp908/crb/logs/rerun
+LOGDIR=/path/to/scratch/logs/rerun
 DRV="$LOGDIR/pipe_sparsegpt-llama.drv"
 mkdir -p "$LOGDIR"
 

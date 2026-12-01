@@ -1,4 +1,4 @@
-"""[Vendored 2026-07-25 from PRISM repo benchmarks/jsq_port.py — keep in sync]
+"""[Vendored 2026-07-25 from PRISM repo benchmarks/jsq_port.py - keep in sync]
 
 Faithful port of JSQ (Guo et al., ICML 2024) core math, for use as a PRISM baseline.
 
@@ -45,12 +45,12 @@ def quantize_weight_per_channel_absmax(w, n_bits=8):
 @torch.no_grad()
 def quantize_weight_per_channel_absmax_sparse_aware(w, n_bits=8):
     """Per-output-channel symmetric absmax weight quant whose scale is estimated ONLY over
-    surviving (non-zero) weights — the sparse-aware-statistics 'correction' grafted onto JSQ's
+    surviving (non-zero) weights - the sparse-aware-statistics 'correction' grafted onto JSQ's
     RTN quantizer (Study B).
 
     NOTE: because the scale is an abs-MAX, and pruned positions are exactly 0 (and 0 ≤ |any
     survivor|), max(|w|) over the full row equals max(|w|) over survivors whenever a row keeps
-    at least one weight. So this is mathematically identical to the standard quantizer — it is an
+    at least one weight. So this is mathematically identical to the standard quantizer - it is an
     exact no-op, included as a negative control demonstrating that the correction is specific to
     variance/moment-based scale estimators (Sinkhorn), not max-based RTN. Implemented honestly
     (scale computed over the masked tensor) rather than asserted."""

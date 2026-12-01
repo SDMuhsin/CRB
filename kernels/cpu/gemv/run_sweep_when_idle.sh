@@ -2,10 +2,10 @@
 # P2b citable sweep runner: waits for an idle box (1-min load <= 1 AND
 # measured busy fraction < 4%), purges page cache with hog, records evidence,
 # then runs the full gemv_bench sweep. Numbers only from logs (PROMPT.md).
-cd /workspace/BiLLM2 || exit 1
+cd /path/to/CRB || exit 1
 TS=$(date +%Y%m%d_%H%M%S)
-LOG=llmdocs/cpu_kernel_rnd/verify/p2b/sweep_${TS}.log
-mkdir -p llmdocs/cpu_kernel_rnd/verify/p2b
+LOG=logs/cpu_kernel_rnd/verify/p2b/sweep_${TS}.log
+mkdir -p logs/cpu_kernel_rnd/verify/p2b
 
 busy_pct() {
     read -r _ u n s i _ < /proc/stat

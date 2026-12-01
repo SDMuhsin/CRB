@@ -1,0 +1,41 @@
+diff --git a/aq_engine.py b/aq_engine.py
+index ea14eec..306df72 100644
+--- a/aq_engine.py
++++ b/aq_engine.py
+@@ -1,6 +1,7 @@
+ from __future__ import annotations
+ 
+ import math
++import os
+ import random
+ from argparse import Namespace
+ from typing import Optional, Sequence, Union
+@@ -38,8 +39,14 @@ class AQEngine(nn.Module):
+ 
+         self.XTX *= self.nsamples / (self.nsamples + tmp)
+         self.nsamples += tmp
+-        inp = math.sqrt(1 / self.nsamples) * inp.to(self.XTX.dtype)
+-        self.XTX += inp.matmul(inp.t())
++        if os.environ.get("CRB_AQLM_XTX_FP32GEMM", "1") == "1":
++            # [CRB P1] per-batch Gram in fp32 GEMM (TF32 off), accumulated in the fp64 buffer: the
++            # native fp64 GEMM runs at ~0.4 TFLOPS on our MIG slices (74 min/layer for Llama-2-7B).
++            inp = math.sqrt(1 / self.nsamples) * inp.float()
++            self.XTX += inp.matmul(inp.t()).to(self.XTX.dtype)
++        else:
++            inp = math.sqrt(1 / self.nsamples) * inp.to(self.XTX.dtype)
++            self.XTX += inp.matmul(inp.t())
+ 
+     @torch.enable_grad()
+     def quantize(self, *, args: Namespace, verbose: bool = True) -> QuantizedWeight:
+@@ -127,6 +134,11 @@ class AQEngine(nn.Module):
+             )
+ 
+             reference_weight = self.layer.weight.detach()[out_channel_selection].to(quantized_weight.dtype)
++        if os.environ.get("CRB_AQLM_MSE_FP32", "1") == "1":  # [CRB P2] fp32 objective (fp64 GEMM ~0.4 TFLOPS here)
++            if getattr(self, "_XTX32", None) is None:
++                self._XTX32 = self.XTX.float()
++            delta_weight = (quantized_weight - reference_weight).float()
++            return (delta_weight @ self._XTX32).flatten() @ delta_weight.flatten() / self.quantized_weight.out_features
+         delta_weight = (quantized_weight - reference_weight).to(self.XTX.dtype)
+         return (delta_weight @ self.XTX).flatten() @ delta_weight.flatten() / self.quantized_weight.out_features
+ 

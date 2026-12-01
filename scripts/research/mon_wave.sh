@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Event monitor: exits the instant a NEW pipeline reaches eval (slice freed + result ready)
 # or the b8 job finishes. Bounded (75*60s = 75min cap). NFS-wobble tolerant. No spin-loop.
-LOG=/scratch/ckp908/crb/logs/rerun
+LOG=/path/to/scratch/logs/rerun
 DRVS="pipe_k31-granite-lam16e-5-g256 pipe_tq-chain"
 
 # baseline COUNTS per line type per drv: fires whenever a drv gains a NEW
@@ -25,4 +25,4 @@ for i in $(seq 1 75); do
   done
   sleep 60 || { echo "SLEEP_INTERRUPTED iter $i"; exit 2; }
 done
-echo "CAP_REACHED_75min — nothing newly at eval"
+echo "CAP_REACHED_75min - nothing newly at eval"

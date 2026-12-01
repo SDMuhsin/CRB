@@ -1,6 +1,6 @@
-// dpk_gemm.cu — W2A4 tensor-core GEMM (M >= 1) on the DPK format. (K4b, v2)
+// dpk_gemm.cu - W2A4 tensor-core GEMM (M >= 1) on the DPK format. (K4b, v2)
 //
-// Implements the doc 02 §8 GEMM path (Marlin-style tiles) with the PI-decided
+// Implements the doc 02 §8 GEMM path (Marlin-style tiles) with the chosen
 // K4 contract:
 //
 //   Y[t, r] = a_s_vec[t] * sum_j W[r, j] * (xhat[t, j] - 8)
@@ -14,7 +14,7 @@
 //
 // NO global-memory dequant buffer exists anywhere: the only global allocation
 // per call is the output tensor Y (accountability protocol of
-// 00_OBJECTIVE_AND_REQUIREMENTS.md — peak delta must equal Y's bytes).
+// 00_OBJECTIVE_AND_REQUIREMENTS.md - peak delta must equal Y's bytes).
 //
 // Decode-to-shared conventions (all normative per doc 02 §§2a/3/4):
 //   * bit i of plane word w covers column 32*w + i (LSB-first)
@@ -32,50 +32,50 @@
 //   prefetched one group ahead. Shared tiles use leading dim 72 (= BK + 8,
 //   multiple of 8 as wmma requires).
 //
-// K4b (v2) performance features vs v1 — SAME storage format, SAME math, same
+// K4b (v2) performance features vs v1 - SAME storage format, SAME math, same
 // per-k-step wmma accumulation order (v1's FLUSH numerics analysis carries
 // over unchanged). Each was kept only after measuring a win on the A40 bench
-// grid (losers — cp.async shared staging of the planes, per-k-step register
-// prefetch, an L-size double-buffered pipeline — are documented in
-// llmdocs/cuda_kernel/K4b_gemm_v2.md and were removed):
+// grid (losers - cp.async shared staging of the planes, per-k-step register
+// prefetch, an L-size double-buffered pipeline - are documented in
+// the K4b notes and were removed):
 //   1. UNIFIED decode unit space: X-tile expansion (2*BM units) and W-tile
 //      decode (2*BN units) are one flat unit list served by ALL threads.
 //      v1 ran them as two back-to-back loops, each engaging only a subset
 //      of the CTA (config 64x64: half the threads idled through decode).
-//   2. WST — super-tile REGISTER staging of the bit-planes: at BK = 64 a
+//   2. WST - super-tile REGISTER staging of the bit-planes: at BK = 64 a
 //      per-k-step (row, plane) read is 8 B, so a warp's 32 lanes touch 16
 //      scattered 32 B DRAM sectors per plane load (~4x overfetch; measured
 //      as ~50% of total time at 4096x14336, M = 16). With WST, each W
 //      thread owns one (row, half) unit and, once per 4 k-steps, loads one
-//      uint4 (16 B) per plane — lane pairs cover 32 B, every sector fully
-//      used — plus the matching s-bitmap words. Sub-steps assemble their
+//      uint4 (16 B) per plane - lane pairs cover 32 B, every sector fully
+//      used - plus the matching s-bitmap words. Sub-steps assemble their
 //      two plane words with one __shfl_xor from the lane partner. No shared
 //      traffic, ~16 registers per W thread.
-//   3. KS — CTA-internal k-split: the warps divide into KS groups; group q
+//   3. KS - CTA-internal k-split: the warps divide into KS groups; group q
 //      processes k-step range [q*ST, (q+1)*ST) into its OWN tiles/LUTs and
 //      accumulates independently; partials are combined IN SHARED in a
 //      fixed order in the epilogue (bitwise deterministic, no global
-//      workspace — the peak == Y contract holds). Fills the SM at small M
+//      workspace - the peak == Y contract holds). Fills the SM at small M
 //      where the output grid alone underfills the GPU (4096^2, M = 16: 64
 //      CTAs on 84 SMs).
-//   4. DBT — double-buffered decoded tiles, ONE barrier per k-step: each
+//   4. DBT - double-buffered decoded tiles, ONE barrier per k-step: each
 //      iteration issues the WST loads for step t+1, the mma of step t
 //      (buffer t & 1), the LUT prefetch, then the decode of step t+1
 //      (buffer ~t & 1). The barrier between decode and mma disappears, so
 //      the LSU-heavy decode overlaps the tensor-core phase; the single
 //      end-of-iteration barrier orders buffer reuse. Doubles the tile
 //      shared memory, so the L config keeps DBT off (it would drop to
-//      1 CTA/SM — measured loss).
+//      1 CTA/SM - measured loss).
 //
 // Config table (host dispatch, thresholds measured on A40):
 //   L:   128x128, 256 thr (4x2 warps, 32x64/warp), FLUSH=0, WST
-//        — M > 64, grid >= 96 CTAs, C <= 4096 (no-flush depth bound)
+//        - M > 64, grid >= 96 CTAs, C <= 4096 (no-flush depth bound)
 //   Mnf:  64x 64, 256 thr (2x4 warps, 32x16/warp), FLUSH=0, WST+DBT, C<=4096
-//   Mf:   64x 64, 256 thr, FLUSH=16, WST+DBT — the C > 4096 fallback
+//   Mf:   64x 64, 256 thr, FLUSH=16, WST+DBT - the C > 4096 fallback
 //   S:    16x 64, 128 thr (1x4 warps, 16x16/warp), FLUSH=16, WST+DBT
-//        — M <= 16 on grids >= 168 CTAs
+//        - M <= 16 on grids >= 168 CTAs
 //   S4:   16x 64, 512 thr (4 k-slices x 4 warps), FLUSH=16, WST, KS=4
-//        — M <= 16 on small grids
+//        - M <= 16 on small grids
 
 #include <cuda.h>
 #include <cuda_runtime.h>
@@ -93,7 +93,7 @@ using namespace nvcuda;
 // plain accumulation has summation depth C/16 (2048 at C=32768) and its
 // rounding error grows past the documented 1e-5 gate for very large C.
 // With FLUSH > 0, acc is drained every FLUSH k-steps into a separate fp32
-// running total (element-wise fragment add — valid: the opaque fragment
+// running total (element-wise fragment add - valid: the opaque fragment
 // layout is element-consistent), bounding the depth at 4*FLUSH + NK/FLUSH.
 // Costs 8*FM*FN registers, so it is enabled only for the configs with
 // register headroom; the big-tile config L keeps FLUSH=0 and is only
@@ -470,7 +470,7 @@ __global__ void __launch_bounds__(TPB) dpk_gemm_kernel(
 
     // ---- epilogue: per-warp 16x16 fp32 staging (reuses the dead tile
     // region). For KS > 1 the k-slices' partial fragments are combined IN
-    // SHARED in a fixed order (slice 0 += slice 1, 2, ... — bitwise
+    // SHARED in a fixed order (slice 0 += slice 1, 2, ... - bitwise
     // deterministic), then slice 0's warps apply the per-token scale and
     // store. Lane <-> staging mapping: lane reads exactly the elements
     // (32*e + lane) it also summed, so no extra intra-warp sync is needed
@@ -556,7 +556,7 @@ void dpk_gemm_launch(const uint32_t *b0, const uint32_t *b1, const uint32_t *m,
                      const float *a_s_vec, int M, int R, int CW, int NG,
                      int GC, void *y_bf16, float *y_f32, cudaStream_t stream) {
     // Config choice (all thresholds measured on the A40 bench grid, K4b):
-    //  * M <= 16: S (16x64) — with a 4-way CTA-internal k-split (S4) when
+    //  * M <= 16: S (16x64) - with a 4-way CTA-internal k-split (S4) when
     //    the output grid alone would underfill the GPU (< 168 CTAs), else
     //    the single-barrier DBT pipeline flavor.
     //  * M > 64 on large grids at C <= 4096: L (128x128, FLUSH=0 -> its

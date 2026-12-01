@@ -5,7 +5,7 @@ same model loaders, same C4/wikitext2 calibration protocol, same eval suite +
 CSV writer, so rows drop next to the paper's SparseGPT rows unchanged.
 
 Methods (core math vendored from the PRISM repo, component-tested against the
-upstream releases there — see src/jsq_port.py / src/slim_port.py headers):
+upstream releases there - see src/jsq_port.py / src/slim_port.py headers):
 
   jsq-wo  JSQ (Guo et al., ICML 2024) weight-only: per-layer calib of clipped
           input stats -> prune by |W|*sqrt(||x||^2) + rho * SAR sensitivity ->
@@ -82,7 +82,7 @@ class WandaLayerWrapper:
 
 QKV_NAMES = {'self_attn.q_proj', 'self_attn.k_proj', 'self_attn.v_proj'}
 
-# [zeros, total] over all replaced linears — printed at the end as the honest
+# [zeros, total] over all replaced linears - printed at the end as the honest
 # measured sparsity (must be >= --sparsity; quant maps 0 -> 0 in both methods).
 _SPARSITY_CHECK = [0, 0]
 
@@ -319,7 +319,7 @@ def main():
     if measured_s < args.sparsity - 0.005:
         raise RuntimeError(
             f"measured weight sparsity {measured_s:.4f} < requested "
-            f"{args.sparsity} — mask not applied, refusing to log")
+            f"{args.sparsity} - mask not applied, refusing to log")
 
     eval_flags = resolve_eval_flags(args, primary_dataset=args.dataset)
     model_short = args.model.split('/')[-1]

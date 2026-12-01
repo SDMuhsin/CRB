@@ -1,4 +1,4 @@
-"""K5a step 1 — symmetric INT4 g=128 GPTQ quantization of Qwen3-0.6B
+"""K5a step 1 - symmetric INT4 g=128 GPTQ quantization of Qwen3-0.6B
 (the weight set the Marlin comparator serves).
 
 WHY A MONKEY-PATCH: Marlin's format requires SYMMETRIC no-zero-point INT4
@@ -8,28 +8,28 @@ zero point) and therefore NOT representable in Marlin's format. Per the K5a
 tasking preference order, the strongest faithful option is GPTQ with a
 symmetric quantizer at g=128, achieved WITHOUT modifying any repo source by
 monkey-patching BRAGPTQ.fasterquant (exact pattern of
-kernels/pack/doml_group_refit.py). Everything else — model loading,
+kernels/pack/doml_group_refit.py). Everything else - model loading,
 calibration data (wikitext2, nsamples=128, seed=0, seqlen=2048), Hessian
 accumulation (add_batch), damping/Cholesky preamble, the per-column sweep
 with intra-block error feedback (paper-faithful GPTQ, as in the Phase-14B
-partition=1 path), the post-quantization PPL eval — is the repo's own
+partition=1 path), the post-quantization PPL eval - is the repo's own
 machinery via run.py.
 
 QUANTIZER (per 128-column block == group, block boundaries aligned):
   * per-row scale from the CURRENT (feedback-updated at block entry,
     pre-intra-block-feedback) W1: s = absmax * 2/15, rounded to fp16 and
-    clamped to the smallest normal fp16 (2^-14) — the standard GPTQ `sym`
+    clamped to the smallest normal fp16 (2^-14) - the standard GPTQ `sym`
     recipe (zero = 8, grid -8..7) and exactly Marlin's gen_quant4 recipe.
   * column sweep i = 0..127: q = clamp(round(w / s), -8, 7);
     dequant EXACTLY in the kernel's fp16 semantics: fp16(fp16(q) * s);
     GPTQ intra-block feedback W1[:, i+1:] -= err * Hinv1[i, i+1:], then
-    inter-block feedback — identical structure to bigptq.py:470-490.
+    inter-block feedback - identical structure to bigptq.py:470-490.
   * per-layer artifacts: q codes (N, K) uint8 in 0..15 and scales
     (K/128, N) fp16 -> <layer>.q4.safetensors, plus a HARD roundtrip assert
     (dequant(q, s) bitwise == the weights written into the model).
 
 Usage:
-  source /workspace/BiLLM2/env/bin/activate
+  source /path/to/CRB/env/bin/activate
   # property gates on a synthetic layer (no model download):
   CUDA_VISIBLE_DEVICES=1 python kernels/serve/marlin_sym_quantize.py --selftest
   # the real 196-sublayer run (quantize + repo-protocol fake-quant PPL eval):
@@ -192,7 +192,7 @@ def sym_fasterquant(self, blocksize=128, percdamp=0.01, partition=3,
         bad = int((recon16.float() != W).sum().item())
         raise RuntimeError(
             f"K5A roundtrip FAIL: dequant(q,s) != quantized W on {bad}/{R*C} "
-            f"elements — artifact would not represent the model")
+            f"elements - artifact would not represent the model")
 
     self.layer.weight.data = W.reshape(self.layer.weight.shape).to(
         self.layer.weight.data.dtype)
@@ -261,7 +261,7 @@ def main_run(args):
     def _watchdog():
         time.sleep(600)
         if RUN_STATE["n_layers"] == 0:
-            print("K5AQUANT FATAL: no layers after 600 s — patch dead; "
+            print("K5AQUANT FATAL: no layers after 600 s - patch dead; "
                   "aborting.", file=sys.stderr, flush=True)
             os._exit(17)
 
@@ -360,7 +360,7 @@ def main_selftest():
     for st in range(0, C, GROUPSIZE):
         blk_orig = Wf[:, st:st + GROUPSIZE]
         # scales must be recomputed from feedback-updated W to check the grid
-        # exactly; instead check <= 16 distinct values per (row, group) — a
+        # exactly; instead check <= 16 distinct values per (row, group) - a
         # property no non-grid output satisfies for 128 columns of noise.
         blk_q = Wq[:, st:st + GROUPSIZE]
         for r in range(R):
@@ -376,7 +376,7 @@ def main_selftest():
 
     # (c) roundtrip assert path is live: corrupting a code must trip it.
     # (The assert inside sym_fasterquant already ran 3x above; here we prove
-    # dequant_ref_fp16 detects corruption — gate-of-gates.)
+    # dequant_ref_fp16 detects corruption - gate-of-gates.)
     q = torch.randint(0, 16, (R, C), dtype=torch.uint8)
     s = (torch.rand(C // GROUPSIZE, R).half() * 0.01 + 0.001).half()
     w1 = dequant_ref_fp16(q, s)

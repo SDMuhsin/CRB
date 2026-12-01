@@ -1,8 +1,8 @@
-"""K2 GATE-OF-GATES — prove the verification gates actually fail on corruption.
+"""K2 GATE-OF-GATES - prove the verification gates actually fail on corruption.
 
 Protocol (K2 mission):
   1. Copy one layer's container (+ wq ground truth) to a scratch directory.
-  2. Corruption A: flip ONE bit of ONE b0 plane word — chosen programmatically
+  2. Corruption A: flip ONE bit of ONE b0 plane word - chosen programmatically
      so the flipped 2-bit code lands on a level with a DIFFERENT bf16 bit
      pattern (a flip onto a duplicated/padded level would be a semantically
      lossless byte change that no value-level gate can or should detect).
@@ -102,10 +102,10 @@ def main():
     print(f"[A] G2 on corrupted copy: ok={rA['ok']} "
           f"mismatches={rA['n_mismatch']}")
     if not rA["ok"] and rA["n_mismatch"] == 1:
-        print("[A] CAUGHT by G2 (exactly the flipped element) — PASS")
+        print("[A] CAUGHT by G2 (exactly the flipped element) - PASS")
         caught.append(True)
     else:
-        print("[A] NOT caught as expected — FAIL")
+        print("[A] NOT caught as expected - FAIL")
         caught.append(False)
 
     # ---------------- Corruption B: one USED codebook level -----------------
@@ -145,10 +145,10 @@ def main():
           f"{rel:.3e} (gate {ref_w2a4.GATE_REL:g}) -> "
           f"{'CAUGHT' if g3_caught else 'not caught'}")
     if g2_caught and g3_caught:
-        print("[B] CAUGHT by G2 AND by G3 — PASS")
+        print("[B] CAUGHT by G2 AND by G3 - PASS")
         caught.append(True)
     else:
-        print(f"[B] g2_caught={g2_caught} g3_caught={g3_caught} — "
+        print(f"[B] g2_caught={g2_caught} g3_caught={g3_caught} - "
               + ("PASS (G2 or G3 suffices)" if (g2_caught or g3_caught)
                  else "FAIL"))
         caught.append(g2_caught or g3_caught)

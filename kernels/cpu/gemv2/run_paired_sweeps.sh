@@ -6,9 +6,9 @@
 # plus, in every round, the flagship thread curve (i8 2048x1024 x
 # {1,6,12,24,48}t) paired with the same curve for bench_ik iq2_kl.
 # Evidence (uptime, 10-s busy%, pgrep) before/between/after per round.
-cd /workspace/BiLLM2 || exit 1
+cd /path/to/CRB || exit 1
 TS=$(date +%Y%m%d_%H%M%S)
-DIR=llmdocs/cpu_kernel_rnd/verify/p2c
+DIR=logs/cpu_kernel_rnd/verify/p2c
 LOG=$DIR/combined_paired_${TS}.log
 ROUNDS=${ROUNDS:-6}
 mkdir -p "$DIR"

@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================================
-# HuggingFaceTB/SmolLM2-1.7B — 2-bit PTQ benchmark: AWQ ARM: AWQ v1 scaling + DOML K31 chain (Nibi)
+# HuggingFaceTB/SmolLM2-1.7B - 2-bit PTQ benchmark: AWQ ARM: AWQ v1 scaling + DOML K31 chain (Nibi)
 # ============================================================================
 #
 # ######################### AWQ ARM (2026-07-24 evening) #########################
@@ -10,7 +10,7 @@
 # columns scaled by s_j = a_j^0.5, geometric mean 1, inverse fold into the
 # feeding RMSNorm weight -> exactly output-preserving on the FP model,
 # bpw-neutral). Scales are saved to <dump>/awq_scales.safetensors and re-applied
-# automatically by btune/atune/restore (they key on that file) — tune/eval
+# automatically by btune/atune/restore (they key on that file) - tune/eval
 # stages need NO flag. Motivated by the Falcon3 root-cause finding (2026-07-24):
 # the calib-measurable activation-outlier ratio predicts AWQ applicability, and
 # this model never got scaling.
@@ -21,10 +21,10 @@
 #   - job name   <model>_doml_awq                               -> disjoint logs
 #   - separate SLURM allocation (same 3g.40gb class); the HF snapshot cache is
 #     shared READ-ONLY by design (same as every existing job pair).
-#   - NO tesseraq job here — TQ already runs in the non-AWQ sister script;
+#   - NO tesseraq job here - TQ already runs in the non-AWQ sister script;
 #     duplicating it would double-book the h100 and its CSV rows.
 # OLMo2 deliberately has NO AWQ arm: Olmo2 is a norm-AFTER architecture (its
-# decoder layer has NO input_layernorm feeding q/k/v — verified against the
+# decoder layer has NO input_layernorm feeding q/k/v - verified against the
 # installed transformers; same reason src/run_tesseraq.py restricts its AWQ
 # subsets there), so the v1 fold is mathematically inapplicable.
 # Requires: checkout >= 7634dea ("Mo models", carries the committed AWQ
@@ -36,14 +36,14 @@
 # extended to the new-model generalization arm (2026-07-24). Dispatches one
 # sbatch job per method:
 #
-#   doml     — the full honest DOML K31 chain (the recipe of every rerun
+#   doml     - the full honest DOML K31 chain (the recipe of every rerun
 #              DOML paper row; scripts/research/doml_pipeline.sh precedent):
 #                doml_group_refit --run  (build: λ rd-split, g256 codebook
 #                    groups, fp8-e4m3 codebooks, hdiag cb weighting,
 #                    intra-block GPTQ, refit-iters 2, bulk-K 2)
 #              → k31_block_tune          (stage-1 output-aware level tune)
 #              → k31_assign_tune --mode pair  (stage-2 assignment tune;
-#                    on failure the btuned container ships — tracker
+#                    on failure the btuned container ships - tracker
 #                    precedent, still a complete honest DOML row)
 #              → k29_honest_bpw          (honest bpw of the shipped container)
 #              → doml_group_refit --restore-dpk ... --eval-extra-ppl
@@ -51,7 +51,7 @@
 #
 # Model facts: SmolLM2-1.7B, LlamaForCausalLM checkpoint, hidden=2048/24 layers. Dev-box K31 build (24 GB slice, batch4): 2213s; narrower MLP than Llama-3.2-1B lets batch4 fit.
 #
-# Dev-box measurements (2026-07-24, Blackwell MIG slices — used for sizing,
+# Dev-box measurements (2026-07-24, Blackwell MIG slices - used for sizing,
 # never undercut):
 #   - DOML build+tunes for the 1B/2B class fit a 24 GB slice at the batch/
 #     stream-chunk knobs pinned below. 2g.20gb (20 GB) is SMALLER than that
@@ -59,11 +59,11 @@
 #   - TesseraQ paper-exact peaked >23.6 GB GPU (OOMed a 24 GB slice; needs
 #     ~27 GB) and >100 GB host RSS ⇒ full h100 + 160 G, the house tesseraq
 #     precedent for this size class (4g.40gb is NOT provisioned on Nibi,
-#     Gotcha #33 — the house 1.7B tesseraq profile is GPU_FULL + 160G).
+#     Gotcha #33 - the house 1.7B tesseraq profile is GPU_FULL + 160G).
 #
 # PREREQ: nibi_sync.patch applied (the smollm2 family mappings in run.py /
 # src/eval_utils.py / src/run_tesseraq.py and the kernels/pack fixes are
-# uncommitted on the dev box — without them every job here crashes with
+# uncommitted on the dev box - without them every job here crashes with
 # "Unsupported model"), and ./sbatch/download_cache.sh re-run (fetches
 # HuggingFaceTB/SmolLM2-1.7B + the namespaced wikitext repo).
 #
@@ -116,7 +116,7 @@ CSV_NAME="${MODEL_SHORT}_awq_ptq_benchmark.csv"   # AWQ arm: NEVER the non-AWQ C
 CSV_ABS="$(pwd)/results/$CSV_NAME"
 
 # ----------------------------------------------------------------------------
-# DOML λ (rd-split rate weight) — PROVISIONAL best-known rate-matched pick.
+# DOML λ (rd-split rate weight) - PROVISIONAL best-known rate-matched pick.
 # 32e-5 is the dev-box rate-matched pick (mirrors the falcon3 landing; 16e-5 arm also run for comparison; 2026-07-24).
 # Re-pick only if the honest-bpw log lands far off the ≤2.25-class target
 # (tracker λ-audit rule). The dump dir name tracks this value.
@@ -130,7 +130,7 @@ DOML_SCHUNK=4
 AWQ_ALPHA="0.5"
 DOML_DUMP_DIR="downloads/doml_dumps/${MODEL_SUB}/awqfix05-smollm2-lam${DOML_LAMBDA}-g256"
 
-# Nibi GRES strings. Full long-form MIG names are REQUIRED — short forms
+# Nibi GRES strings. Full long-form MIG names are REQUIRED - short forms
 # like `1g.10gb` are rejected (Gotcha #11). 4g.40gb is NOT provisioned
 # (Gotcha #33; sinfo confirms).
 GPU_SMALL="--gres=gpu:nvidia_h100_80gb_hbm3_1g.10gb:1"
@@ -138,7 +138,7 @@ GPU_MEDIUM="--gres=gpu:nvidia_h100_80gb_hbm3_2g.20gb:1"
 GPU_LARGE="--gres=gpu:nvidia_h100_80gb_hbm3_3g.40gb:1"
 GPU_FULL="--gres=gpu:h100:1"
 
-# Methods to benchmark — one sbatch job per entry.
+# Methods to benchmark - one sbatch job per entry.
 techniques=(
     "doml_awq"
 )
@@ -169,7 +169,7 @@ get_job_resources() {
 
 get_time_limit() {
     # Alliance Nibi tiers: b1≤3h, b2≤12h, b3≤24h, b4≤72h, b5≤168h.
-    # tesseraq: house precedent ×1 (28 h, b4) — do NOT shrink.
+    # tesseraq: house precedent ×1 (28 h, b4) - do NOT shrink.
     # doml: dev-box chain wall + eval suite, ×2+ margin for the slower
     #       per-SM Nibi MIG slice; never below the 05:00:00 house doml floor.
     case $1 in
@@ -180,7 +180,7 @@ get_time_limit() {
 
 build_python_cmd() {
     # Prints the job payload. doml emits the full multi-line K31 chain
-    # (idempotent stages, per-stage FATAL guards — requeued jobs resume);
+    # (idempotent stages, per-stage FATAL guards - requeued jobs resume);
     # tesseraq emits the house one-liner. Everything except EVAL_DIR is
     # resolved at submit time; \$EVAL_DIR survives to run at job time.
     local technique=$1
@@ -195,26 +195,26 @@ build_python_cmd() {
             cat <<CHAIN
 mkdir -p downloads/doml_dumps/${MODEL_SUB}
 echo "=== [0/5] preflight: safetensors torch.uint32 round-trip (dpk container dtype) ==="
-python3 -c "import os, tempfile, torch, safetensors; from safetensors.torch import save_file, load_file; p = os.path.join(tempfile.gettempdir(), 'st_u32_probe.safetensors'); save_file({'t': torch.zeros(8, dtype=torch.int32).view(torch.uint32)}, p); load_file(p); os.remove(p); print('preflight OK: safetensors', safetensors.__version__, 'at', safetensors.__file__)" || { echo "FATAL: safetensors cannot serialize torch.uint32 — dpk containers need safetensors>=0.6.1 inside ./env (a stale ~/.local copy may be shadowing it). Fix on the login node: ./env/bin/pip install -U 'safetensors>=0.6.1'"; exit 1; }
+python3 -c "import os, tempfile, torch, safetensors; from safetensors.torch import save_file, load_file; p = os.path.join(tempfile.gettempdir(), 'st_u32_probe.safetensors'); save_file({'t': torch.zeros(8, dtype=torch.int32).view(torch.uint32)}, p); load_file(p); os.remove(p); print('preflight OK: safetensors', safetensors.__version__, 'at', safetensors.__file__)" || { echo "FATAL: safetensors cannot serialize torch.uint32 - dpk containers need safetensors>=0.6.1 inside ./env (a stale ~/.local copy may be shadowing it). Fix on the login node: ./env/bin/pip install -U 'safetensors>=0.6.1'"; exit 1; }
 echo "=== [1/5] AWQ v1 (alpha=${AWQ_ALPHA}) + DOML K31 build (lam=${DOML_LAMBDA}, g256, fp8 cb, hdiag, intra-block GPTQ, refit2, bulk-K2, rd-split) ==="
 if [ ! -f "${dd}/manifest.json" ] || ! ls "${dd}"/*.dpk.safetensors >/dev/null 2>&1; then
     CRB_AWQ_ALPHA=${AWQ_ALPHA} python3 -u kernels/pack/doml_group_refit.py --run --model $MODEL --g 256 --dump-dir "${dd}" --codebook-dtype float8_e4m3fn --cb-weight hdiag --intra-block-gptq --refit-iters 2 --bulk-k 2 --rd-split $DOML_LAMBDA || { echo "FATAL: doml awq build failed"; exit 1; }
 else
-    echo "build manifest exists — skipping (idempotent resume)"
+    echo "build manifest exists - skipping (idempotent resume)"
 fi
-[ -f "${dd}/awq_scales.safetensors" ] || { echo "FATAL: ${dd}/awq_scales.safetensors missing — this dump is NOT an AWQ build (CRB_AWQ_ALPHA lost, or a stale plain dump squatting on the awqfix tag). Refusing to continue: tuning it would produce a mislabeled row."; exit 1; }
+[ -f "${dd}/awq_scales.safetensors" ] || { echo "FATAL: ${dd}/awq_scales.safetensors missing - this dump is NOT an AWQ build (CRB_AWQ_ALPHA lost, or a stale plain dump squatting on the awqfix tag). Refusing to continue: tuning it would produce a mislabeled row."; exit 1; }
 echo "=== [2/5] stage-1 block tune (batch $DOML_BATCH / stream-chunk $DOML_SCHUNK) ==="
 if [ ! -f "${dd}-btuned/manifest.json" ] || ! ls "${dd}-btuned"/*.dpk.safetensors >/dev/null 2>&1; then
     python3 -u kernels/pack/k31_block_tune.py --src "${dd}" --batch $DOML_BATCH --stream-chunk $DOML_SCHUNK || { echo "FATAL: k31_block_tune failed"; exit 1; }
 else
-    echo "btuned manifest exists — skipping (idempotent resume)"
+    echo "btuned manifest exists - skipping (idempotent resume)"
 fi
 echo "=== [3/5] stage-2 assignment tune (pair mode) ==="
 EVAL_DIR="${dd}-btuned"
 if [ ! -f "${dd}-atuned/manifest.json" ]; then
-    python3 -u kernels/pack/k31_assign_tune.py --src "${dd}-btuned" --mode pair --batch $DOML_BATCH --stream-chunk $DOML_SCHUNK || echo "WARN: k31_assign_tune failed — shipping the btuned container (tracker precedent: btuned is a complete honest DOML row)"
+    python3 -u kernels/pack/k31_assign_tune.py --src "${dd}-btuned" --mode pair --batch $DOML_BATCH --stream-chunk $DOML_SCHUNK || echo "WARN: k31_assign_tune failed - shipping the btuned container (tracker precedent: btuned is a complete honest DOML row)"
 else
-    echo "atuned manifest exists — skipping (idempotent resume)"
+    echo "atuned manifest exists - skipping (idempotent resume)"
 fi
 if [ -f "${dd}-atuned/manifest.json" ] && ls "${dd}-atuned"/*.dpk.safetensors >/dev/null 2>&1; then
     EVAL_DIR="${dd}-atuned"
@@ -329,7 +329,7 @@ source ./env/bin/activate
 # Note: the venv legitimately borrows idna / certifi / yaml / tqdm /
 # accelerate / typing_extensions from \$HOME/.local/. Do NOT set
 # PYTHONNOUSERSITE=1 here. Exception: safetensors must live IN ./env at
-# >=0.6.1 — the ~/.local copy predates torch.uint32 and KeyError'd every
+# >=0.6.1 - the ~/.local copy predates torch.uint32 and KeyError'd every
 # dpk save (jobs 18481807/09/11); the [0/5] preflight guards this.
 
 if [[ -n "\${SCRATCH:-}" && -d "\${SCRATCH}" ]]; then
@@ -397,15 +397,15 @@ echo "CUDA_VISIBLE_DEVICES=\$CUDA_VISIBLE_DEVICES"
 # Sanity check: aborts before GPU time is spent if the venv is broken or
 # too old for this model family.
 python -c "from transformers import LlamaForCausalLM; import transformers; print('transformers', transformers.__version__)" || {
-    echo "FATAL: LlamaForCausalLM not importable — check transformers install (SmolLM2 is a LlamaForCausalLM checkpoint)."
+    echo "FATAL: LlamaForCausalLM not importable - check transformers install (SmolLM2 is a LlamaForCausalLM checkpoint)."
     exit 1
 }
 python -c "from kernels.pack.awq_transform import collect_awq_scales, apply_awq_" || {
-    echo "FATAL: kernels/pack/awq_transform.py not importable — checkout must carry the committed AWQ machinery (>= 7634dea) with the patch applied."
+    echo "FATAL: kernels/pack/awq_transform.py not importable - checkout must carry the committed AWQ machinery (>= 7634dea) with the patch applied."
     exit 1
 }
 ls -d "\$BILLM_DOWNLOADS_DIR"/$MODEL_CACHE_DIR 2>/dev/null || {
-    echo "FATAL: no $MODEL snapshot under \$BILLM_DOWNLOADS_DIR — run ./sbatch/download_cache.sh first."
+    echo "FATAL: no $MODEL snapshot under \$BILLM_DOWNLOADS_DIR - run ./sbatch/download_cache.sh first."
     exit 1
 }
 # Phase 11: refs/main is a prerequisite for offline from_pretrained under
@@ -413,7 +413,7 @@ ls -d "\$BILLM_DOWNLOADS_DIR"/$MODEL_CACHE_DIR 2>/dev/null || {
 for _refs in "\$BILLM_DOWNLOADS_DIR"/$MODEL_CACHE_DIR/refs/main; do
     [ -s "\$_refs" ] || {
         echo "FATAL: \$_refs missing or empty."
-        echo "       Re-run ./sbatch/download_cache.sh — needs"
+        echo "       Re-run ./sbatch/download_cache.sh - needs"
         echo "       snapshot_download(..., local_files_only=True) second pass."
         exit 1
     }

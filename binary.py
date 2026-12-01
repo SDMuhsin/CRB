@@ -247,7 +247,7 @@ def orthogonal_residual(x, mask, order=2):
     Orthogonal Residual Binarization (ORB)
 
     This patched version handles fully masked-out rows
-    by replicating 'high_order_residual' logic—any row
+    by replicating 'high_order_residual' logic-any row
     with no unmasked elements becomes zero instead of NaN.
     """
 
@@ -1973,7 +1973,7 @@ def coupled_residual_binarization_hessian(
     where h_j is the column importance from GPTQ Hessian.
 
     The signs (B₁, B₂) are the same as BRAQ/crb_norefine. Only the scale
-    factors (α₁, α₂) differ — they are optimized for the prediction-relevant
+    factors (α₁, α₂) differ - they are optimized for the prediction-relevant
     GPTQ objective rather than raw Frobenius error.
     """
     sum_order = torch.zeros_like(x)
@@ -2028,11 +2028,11 @@ def coupled_residual_binarization_hessian(
     row_mean = (new_matrix * mask_f).sum(dim=1) / d_safe
     centered = (new_matrix - row_mean[:, None]) * mask_f
 
-    # Step 2: B1 = sign(centered) — same as BRAQ/CRB
+    # Step 2: B1 = sign(centered) - same as BRAQ/CRB
     B1 = torch.sign(centered) * mask_f
     alpha1_init = (centered.abs() * mask_f).sum(dim=1) / d_safe
 
-    # Step 3: Residual -> B2 — same as BRAQ/CRB
+    # Step 3: Residual -> B2 - same as BRAQ/CRB
     r = (centered - alpha1_init[:, None] * B1) * mask_f
     r_mean = (r * mask_f).sum(dim=1) / d_safe
     r_centered = (r - r_mean[:, None]) * mask_f
@@ -2727,7 +2727,7 @@ def coupled_residual_binarization_native(x, mask, order=2, coupling=0.5):
     # Solve: [d, c12; c12, d] · [α₁; α₂] = [c1w; c2w]
     A = d_safe
     denom = A * A - c12 * c12
-    # Use a conservative epsilon — small denominators produce unstable alphas
+    # Use a conservative epsilon - small denominators produce unstable alphas
     safe = denom.abs() > 1e-4 * A
     safe_denom = torch.where(safe, denom, torch.ones_like(denom))
 
@@ -2769,7 +2769,7 @@ def sdoml_quantize(
 ):
     """Per-row joint sparse + Lloyd-Max quantization (SDOML).
 
-    Faithful realisation of `llmdocs/sdoml/derivation.md` §4. The per-row
+    Faithful realisation of the SDOML derivation §4. The per-row
     Lagrangian
         Phi = sum_i w_i * (x_i - m_i * a_i)^2
     is minimised jointly over the keep-mask m, the per-row codebook C of K
@@ -2794,10 +2794,10 @@ def sdoml_quantize(
         centroid in the updated codebook.
 
     Args:
-        W:           [R, N] float tensor — row-block of weights.
-        col_weights: [N] float tensor — Hessian-derived per-column importance
+        W:           [R, N] float tensor - row-block of weights.
+        col_weights: [N] float tensor - Hessian-derived per-column importance
                      w_i (DOML's `1 / (Hinv_diag^2 + eps)`); strictly positive.
-        sparsity:    float in [0, 1) — fraction pruned per row.
+        sparsity:    float in [0, 1) - fraction pruned per row.
         K:           codebook size for kept weights (default 4 = 2 bits).
         n_iter:      number of alternation rounds (default 20, matching DOML).
         init:        codebook initialisation. "quantile" places K centroids at
@@ -2807,7 +2807,7 @@ def sdoml_quantize(
         return_aux:  if True, also return (mask, codebook, phi_trace).
 
     Returns:
-        W_q ([R, N] float tensor) — dequantised reconstruction with pruned
+        W_q ([R, N] float tensor) - dequantised reconstruction with pruned
         positions exactly 0. If `return_aux=True`, additionally returns
             mask     ([R, N] bool tensor),
             codebook ([R, K] float tensor; sorted ascending),
@@ -2818,7 +2818,7 @@ def sdoml_quantize(
         - AssertionError if Phi ever increases iteration-to-iteration beyond
           a small float-noise tolerance (per derivation §5).
         - AssertionError if the final mask exactly matches the init mask
-          (alternation was a no-op — bug).
+          (alternation was a no-op - bug).
         - AssertionError if any centroid value is NaN or Inf at any iteration.
     """
     # --- Setup: promote to float32 for the kernel (DOML convention) -------
@@ -2945,7 +2945,7 @@ def sdoml_quantize(
 
         # ---------------- Step B: mask + assignment update ---------------
         # Re-assign every weight to its nearest centroid in the new codebook
-        # (all N weights, not just kept ones — keep-margin needs nearest dist).
+        # (all N weights, not just kept ones - keep-margin needs nearest dist).
         a_idx, a_val, d_min = _assign_and_dist()
 
         # Keep-margin mu_i = w_i * (x_i^2 - min_c (x_i - c)^2)
@@ -2961,7 +2961,7 @@ def sdoml_quantize(
         phi_curr = _phi(mask, a_val)
         prev_phi = phi_trace[-1]
         delta = phi_curr - prev_phi
-        # Allow tiny float noise — relative or absolute.
+        # Allow tiny float noise - relative or absolute.
         tol = max(eps_increase, 1e-6 * abs(prev_phi))
         assert delta <= tol, (
             f"SDOML: Phi increased at iter {it+1}: prev={prev_phi:.6e} "
@@ -2980,7 +2980,7 @@ def sdoml_quantize(
     if strict_mask_change:
         assert not torch.equal(mask, init_mask), (
             "SDOML: final mask exactly matches init mask. The alternation "
-            "produced no update — likely a bug (init too strong, or Step B "
+            "produced no update - likely a bug (init too strong, or Step B "
             "degenerate). Per derivation §4.5 the warm-start should be "
             "overridden by Step B."
         )
@@ -3028,15 +3028,15 @@ def sdoml_partition_quantize(
         **jointly** optimised via `sdoml_quantize` over only that partition's
         columns. Different partitions get different (mask, codebook) pairs.
       - The per-partition `sparsity` parameter is the SAME `s` for every group
-        (so total keep rate is also (1-s) — verifiable by direct counting).
+        (so total keep rate is also (1-s) - verifiable by direct counting).
       - `col_weights` is restricted to the partition's columns: the per-row
         SDOML inside partition g sees `col_weights_g = col_weights[partition_g_cols]`.
 
-    Per S9 asymmetric extension (mandate 2026-05-03):
+    Asymmetric extension:
       - When `per_partition_sparsity` is provided as a list of G floats, EACH
         partition gets its own keep rate. Partitions with `s_g == 0` run the
         DENSE path: `lloyd_max_quantize` (no mask), reusing DOML's per-partition
-        Lloyd-Max kernel — no bitmap stored, all positions kept. Partitions
+        Lloyd-Max kernel - no bitmap stored, all positions kept. Partitions
         with `s_g > 0` run `sdoml_quantize` (joint mask + Lloyd-Max).
       - This addresses S8's HONEST-NEGATIVE finding: uniform pruning across
         partitions destroys mask3's salient columns (the very weights DOML
@@ -3045,17 +3045,17 @@ def sdoml_partition_quantize(
         adding SDOML's joint optimisation to the bulk partition.
 
     Args:
-        W:               [R, N] float tensor — row-block of weights.
-        col_weights:     [N] float tensor — Hessian-derived per-column importance
+        W:               [R, N] float tensor - row-block of weights.
+        col_weights:     [N] float tensor - Hessian-derived per-column importance
                          (`1 / (Hinv_diag^2 + eps)`); strictly positive.
-        partition_masks: [G, R, N] bool tensor — per-element partition assignment
+        partition_masks: [G, R, N] bool tensor - per-element partition assignment
                          from `structural_guassian_distribution`. Each element
                          (r, i) belongs to exactly one partition g (sums along
                          dim=0 give all-True). NOTE: DOML's partition masks are
                          per-element [R, N] bool, not per-column [G, N]. We
                          derive a per-row partition column index by checking
                          which g has True for each (r, i).
-        sparsity:        float in [0, 1) — uniform per-partition keep fraction
+        sparsity:        float in [0, 1) - uniform per-partition keep fraction
                          (1-s). Used when `per_partition_sparsity` is None
                          (S8 backward-compat) or for partitions where the
                          per-partition value is None.
@@ -3066,13 +3066,13 @@ def sdoml_partition_quantize(
         per_partition_sparsity: optional list of G floats in [0, 1). If None,
                          defaults to [sparsity] * G (S8 symmetric path).
                          When `s_g == 0`, partition g uses the DENSE path
-                         (lloyd_max_quantize, no mask, no bitmap) — S9
-                         asymmetric variant per mandate 2026-05-03.
+                         (lloyd_max_quantize, no mask, no bitmap) - S9
+                         asymmetric variant.
 
     Returns:
-        W_q ([R, N] float tensor) — dequantised reconstruction with pruned
+        W_q ([R, N] float tensor) - dequantised reconstruction with pruned
         positions exactly 0. If `return_aux=True`, additionally returns:
-            mask_full     ([R, N] bool tensor) — assembled per-row keep mask.
+            mask_full     ([R, N] bool tensor) - assembled per-row keep mask.
             codebooks     (list of length G of [R_g, K] tensors, one per group;
                            per-group oc count differs because partition_masks is
                            per-element, so per-row column counts vary slightly).
@@ -3083,7 +3083,7 @@ def sdoml_partition_quantize(
           (1-s) by more than 1% (rate-honesty C4).
         - AssertionError if any partition has zero columns assigned to a row
           (would crash `sdoml_quantize`'s topk; instead we skip that row's
-          slot for that partition — but this should not happen with DOML's
+          slot for that partition - but this should not happen with DOML's
           orders=(1,1,2)).
         - Pruned positions in W_q are exactly 0 (mask leak check upstream).
     """
@@ -3111,7 +3111,7 @@ def sdoml_partition_quantize(
         f"coverage stats: min={coverage.min().item()} max={coverage.max().item()}"
     )
 
-    # ---- S9 mandate: per-partition sparsity vector --------------------------
+    # ---- per-partition sparsity vector --------------------------------------
     # When None, default to uniform [sparsity, ..., sparsity] for S8 backward-
     # compat. When a partition g has s_g == 0, that partition uses the DENSE
     # path (lloyd_max_quantize, no mask, no bitmap).
@@ -3298,7 +3298,7 @@ def sdoml_partition_quantize(
             # Common case (mask1/mask2 with magnitude metric): same column subset
             # within a block (the threshold is per-element on a per-block matrix
             # but the matrix W[:, st:ed] is the entire block so the threshold is
-            # element-wise — rows can disagree). So we group by signature.
+            # element-wise - rows can disagree). So we group by signature.
             #
             # For computational sanity, we group rows by their col_idx signature.
             # For Qwen3-0.6B q_proj this is typically a small number of unique
@@ -3355,7 +3355,7 @@ def sdoml_partition_quantize(
             aux_codebooks.append(per_group_codebooks)
             aux_phi_traces.append(per_group_phi)
         else:
-            # Per-row column counts differ — process per row.
+            # Per-row column counts differ - process per row.
             # This is the slow path; for DOML's structural partition with
             # per-block masks it should be hit rarely.
             per_row_codebooks = []
@@ -3430,7 +3430,7 @@ def magfit_quantize(
                      (`1 / Hinv_diag^2`). This matches the BiLLM-style
                      salience metric and the SDOML warm-start (so the *only*
                      procedural difference vs SDOML is the absence of joint
-                     mask + codebook alternation — derivation §7.2).
+                     mask + codebook alternation - derivation §7.2).
       Step 2 (codebook): Hessian-weighted Lloyd-Max on the kept positions
                      with K levels, n_iter centroid passes. Centroid update
                      is the weighted mean over each Voronoi cell:
@@ -3444,22 +3444,22 @@ def magfit_quantize(
 
     Args:
         W:           [R, N] float tensor.
-        col_weights: [N] float tensor — strictly positive Hessian-derived
+        col_weights: [N] float tensor - strictly positive Hessian-derived
                      per-column importance (matches SDOML signature).
         sparsity:    float in [0, 1).
         K:           codebook size for kept weights (default 4 = 2 bits).
         n_iter:      Lloyd-Max iteration count.
-        return_aux:  if True, also return (mask, codebook, phi_trace) — for
+        return_aux:  if True, also return (mask, codebook, phi_trace) - for
                      parity with sdoml_quantize's return signature so the
                      bigptq.py dispatch can read the codebook.
 
     Returns:
-        W_q ([R, N] same-dtype tensor) — dequantised reconstruction with
+        W_q ([R, N] same-dtype tensor) - dequantised reconstruction with
         pruned positions exactly 0. If `return_aux=True`:
             mask     ([R, N] bool tensor),
             codebook ([R, K] float tensor; sorted ascending),
             phi_trace ([n_iter+1] float tensor; Phi after each Lloyd-Max
-                       round; weakly non-increasing — provided so the
+                       round; weakly non-increasing - provided so the
                        caller can verify weighted-LMQ converged).
     """
     orig_dtype = W.dtype
@@ -3603,7 +3603,7 @@ def lloyd_max_quantize(x, mask, K=4, iters=20):
         # For masked-out positions, set distance to inf so they don't affect centroids
         dists = dists + (~mask).unsqueeze(2).float() * 1e30
 
-        assignments = dists.argmin(dim=2)  # [rows, cols] — index into K levels
+        assignments = dists.argmin(dim=2)  # [rows, cols] - index into K levels
 
         # Centroid update: new level = mean of assigned weights
         new_levels = torch.zeros_like(levels)
@@ -3733,7 +3733,7 @@ class Binarization(nn.Module):
             # Joint per-row mask + Lloyd-Max codebook alternation.
             # Sparsity is read from self.sparsity (default 0.5); col_weights
             # is the Hessian-derived per-column importance vector wired in by
-            # bigptq.fasterquant — derivation §4 mandates Hessian-weighting.
+            # bigptq.fasterquant - derivation §4 requires Hessian-weighting.
             sparsity = float(getattr(self, "sparsity", 0.5))
             K_sd = int(getattr(self, "codebook_K", 4))
             n_iter_sd = int(getattr(self, "sdoml_n_iter", 20))
@@ -3751,7 +3751,7 @@ class Binarization(nn.Module):
             # SDOML applied independently within each of 3 DOML-style structural
             # column partitions (S8 contract). The actual primary execution path
             # for this method is the `is_sdoml_partition` branch in
-            # `bigptq.fasterquant` — this dispatch is a defensive fallback when
+            # `bigptq.fasterquant` - this dispatch is a defensive fallback when
             # called outside the GPTQ wrapper (e.g. ad-hoc tests). It uses an
             # uninformed per-row partition assumption (single-partition collapse)
             # so callers should prefer the bigptq path.

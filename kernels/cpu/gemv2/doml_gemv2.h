@@ -1,4 +1,4 @@
-/* DOML GEMV v2 (P2c) — fused row-slab resident + sync redesign.
+/* DOML GEMV v2 (P2c) - fused row-slab resident + sync redesign.
  *
  * Differences vs P2b (kernels/cpu/gemv/):
  *
@@ -47,7 +47,7 @@
 #include "../gemv/doml_gemv.h" /* DomlQx + activation prep + v1 pool (reused) */
 
 #define DOML2_NG_MAX 24 /* [H17-C] 24 groups = C 6144 (1.7B down_proj); was 12 */
-#define DOML2_TILE 4u          /* rows per tile — fixed by the block format  */
+#define DOML2_TILE 4u          /* rows per tile - fixed by the block format  */
 #define DOML2_TAIL_PAD 512u    /* slab tail slack for 16 B unaligned loads
                                   (counted in slab_bytes / G-BPW)            */
 
@@ -57,7 +57,7 @@ typedef enum { DOML2_VAR_FP = 0, DOML2_VAR_I8 = 1 } Doml2Var;
 typedef struct {
     uint32_t R, C, NG, g, n_sal;
     uint32_t ntiles;          /* R / 4 (R % 4 == 0 enforced)                 */
-    uint32_t variant;         /* Doml2Var — fixes CBREC / block geometry     */
+    uint32_t variant;         /* Doml2Var - fixes CBREC / block geometry     */
     uint32_t m_full;          /* 1: m sections are full 32 B/row (ablation)  */
     const uint8_t *s;         /* slab head: C/8 salient bitmap               */
     const uint8_t *blocks;    /* slab: ntiles*NG fused blocks, tile-major    */
@@ -82,7 +82,7 @@ size_t doml2_slab_bytes(const DpkaResB *rb, Doml2Var var, int m_full,
 
 /* Fill pass: init sets pointers + copies the shared small sections (s) and
  * fills w->mlen; pack_tiles derives the fused blocks for tiles [t0,t1) from
- * the R-B planes — call it FROM THE PINNED THREAD that will read those tiles
+ * the R-B planes - call it FROM THE PINNED THREAD that will read those tiles
  * so first-touch places them node-local. tileoff must be the array filled by
  * doml2_slab_bytes for the same (rb, var, m_full). */
 void doml2_pack_init(const DpkaResB *rb, Doml2Var var, int m_full,
@@ -91,7 +91,7 @@ void doml2_pack_tiles(const DpkaResB *rb, const Doml2W *w,
                       uint32_t t0, uint32_t t1);
 
 /* Contiguous tile slice of thread ith among nth (used for first-touch and
- * for static compute slices — keep them consistent). */
+ * for static compute slices - keep them consistent). */
 void doml2_slice(uint32_t ntiles, int ith, int nth, uint32_t *t0, uint32_t *t1);
 
 /* Reference re-derivation of one i8 cb record from the 10 resident fp8

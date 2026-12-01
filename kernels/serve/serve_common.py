@@ -1,4 +1,4 @@
-"""K5a shared library — Marlin INT4 model-scale comparator for Qwen3-0.6B.
+"""K5a shared library - Marlin INT4 model-scale comparator for Qwen3-0.6B.
 
 This module is the single home of:
   * artifact paths + layer naming for the sym-g128 INT4 dump,
@@ -6,7 +6,7 @@ This module is the single home of:
     (effective weight = fp16( (q - 8) * s ) with q in 0..15, s fp16),
   * a bit-exact UNPACKER for Marlin's packed B / permuted s buffers
     (inverse of marlin.Layer.pack; used by gate G-A),
-  * MarlinServeLinear — the serving module that replaces nn.Linear
+  * MarlinServeLinear - the serving module that replaces nn.Linear
     (bf16 activations in -> fp16 -> patched Marlin kernel -> bf16 out),
   * the model builder that swaps the 196 quantized sublayers,
   * the resident-model WikiText-2 PPL loop replicating eval_ppl_utils.
@@ -36,7 +36,7 @@ if REPO not in sys.path:
 os.environ.setdefault("BILLM_DOWNLOADS_DIR", os.path.join(REPO, "downloads"))
 os.environ.setdefault(
     "BILLM_BENCH_CSV",
-    os.path.join(REPO, "llmdocs", "cuda_kernel", "verify", "scratch_results.csv"),
+    os.path.join(REPO, "logs", "cuda_kernel", "verify", "scratch_results.csv"),
 )
 
 MODEL_NAME = "Qwen/Qwen3-0.6B"
@@ -50,12 +50,12 @@ SUBLAYER_NAMES = (
 )
 
 DUMP_DIR = os.path.join(REPO, "downloads", "marlin_dumps", "qwen3-0.6b", "sym-g128")
-LOG_DIR = os.path.join(REPO, "llmdocs", "cuda_kernel", "verify", "k5_logs")
+LOG_DIR = os.path.join(REPO, "logs", "cuda_kernel", "verify", "k5_logs")
 GATE_A_MARKER = os.path.join(LOG_DIR, "gate_A_PASS.json")
 GATE_B_MARKER = os.path.join(LOG_DIR, "gate_B_PASS.json")
 
 # Smallest positive normal fp16. Group scales are clamped here so that
-# (q-8)*s and Marlin's own pack() round-trip (round(w/s)) are exact —
+# (q-8)*s and Marlin's own pack() round-trip (round(w/s)) are exact -
 # subnormal scales would break both. Fires only for groups whose absmax
 # < 15/2 * 2^-14 ~ 4.6e-4 (negligible weights); documented deviation.
 FP16_MIN_NORMAL = 2.0 ** -14
@@ -95,7 +95,7 @@ def marlin_path(layer_name: str, dump_dir: str = DUMP_DIR) -> str:
 
 def dequant_ref_fp16(q_nk: torch.Tensor, s_kg_n: torch.Tensor) -> torch.Tensor:
     """q_nk: (N, K) uint8 codes 0..15; s_kg_n: (K/128, N) fp16 group scales.
-    Returns (N, K) fp16 = fp16((q-8) * s) — bit-exact kernel semantics."""
+    Returns (N, K) fp16 = fp16((q-8) * s) - bit-exact kernel semantics."""
     N, K = q_nk.shape
     assert s_kg_n.shape == (K // GROUPSIZE, N), (q_nk.shape, s_kg_n.shape)
     assert s_kg_n.dtype == torch.half
@@ -264,7 +264,7 @@ def build_marlin_model(dump_dir: str = DUMP_DIR):
 
 
 # ---------------------------------------------------------------------------
-# WikiText-2 PPL — resident-model loop, loss accounting replicated
+# WikiText-2 PPL - resident-model loop, loss accounting replicated
 # term-for-term from eval_ppl_utils.qwen_eval (bf16 logits into
 # nn.CrossEntropyLoss, nll = loss.float() * seqlen, ppl = exp(sum/total)).
 # ---------------------------------------------------------------------------
@@ -286,7 +286,7 @@ def ppl_resident(model, test_ids: torch.Tensor, dev, seqlen: int = EVAL_SEQLEN,
                  progress_every: int = 0):
     """Full-precision-protocol PPL with the WHOLE model resident on `dev`.
     hidden states via model.model(...) (includes the final norm), logits via
-    model.lm_head — the exact op sequence of qwen_eval, without its
+    model.lm_head - the exact op sequence of qwen_eval, without its
     layer-offloading."""
     nsamples = test_ids.numel() // seqlen
     loss_fct = nn.CrossEntropyLoss()
@@ -317,7 +317,7 @@ def nvidia_smi_snapshot():
     while nvidia-smi reports HOST pids, so `os.getpid()` never matches and
     the second element is None here. Callers must identify this process's
     row by DIFFING the row set against a snapshot taken before any CUDA
-    work (the new row on the target GPU is ours) — see
+    work (the new row on the target GPU is ours) - see
     measure_marlin_baseline.identify_my_row.
     """
     out = subprocess.check_output(

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Convert Qwen3-0.6B HF snapshot -> GGUF for llama.cpp CPU baselines.
 #   1. bf16 GGUF (lossless: HF weights are bf16) via convert_hf_to_gguf.py
-#   2. f16 GGUF via llama-quantize bf16->F16 — this is the PPL/speed ANCHOR
+#   2. f16 GGUF via llama-quantize bf16->F16 - this is the PPL/speed ANCHOR
 #      (Ice Lake has no AVX512-BF16; F16 is the conventional llama.cpp anchor).
 # Conversion runs in the MAIN venv (transformers 5.3.0). llama.cpp pins 4.57.6;
 # if this ever breaks on transformers 5.x, build a throwaway venv at
-# temp/convert_venv with llama.cpp's requirements — do NOT downgrade env/.
+# temp/convert_venv with llama.cpp's requirements - do NOT downgrade env/.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

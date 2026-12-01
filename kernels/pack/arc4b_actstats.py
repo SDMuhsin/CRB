@@ -1,4 +1,4 @@
-"""ARC-4B RCA — per-sublayer input-activation statistics capture.
+"""ARC-4B RCA - per-sublayer input-activation statistics capture.
 
 For every Linear sublayer in every transformer block of the FP16 model,
 accumulate per-INPUT-channel statistics over a token stream:
@@ -8,9 +8,9 @@ accumulate per-INPUT-channel statistics over a token stream:
     max_abs  : per-channel max |x|                     (C,)
 
 Two streams are supported:
-  * wt2calib — the EXACT GPTQ calibration stream (wikitext2, nsamples=128,
+  * wt2calib - the EXACT GPTQ calibration stream (wikitext2, nsamples=128,
     seed=0, seqlen=2048), i.e. what DOML's Hessian saw.
-  * arceasy  — the ARC-Easy test sequences exactly as the eval harness feeds
+  * arceasy  - the ARC-Easy test sequences exactly as the eval harness feeds
     them (prompt + " " + choice, per choice), i.e. what the downstream task
     actually runs through the model.
 
@@ -18,7 +18,7 @@ The comparison of the two streams is itself evidence (calibration/task
 activation shift); sum_x2/n is the diag(H)-proxy used by the cell-level error
 analysis (arc4b_cell_errors.py).
 
-Output: <out>/actstats_<stream>.pt — dict layer_name -> {n, sum_x, sum_x2,
+Output: <out>/actstats_<stream>.pt - dict layer_name -> {n, sum_x, sum_x2,
 max_abs} (fp64 CPU tensors), plus a meta entry.
 
 Usage:

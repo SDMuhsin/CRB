@@ -1,9 +1,9 @@
-/* DOML prefill GEMM (P3) — slab-convert + VNNI, consuming the FROZEN v2 i8
+/* DOML prefill GEMM (P3) - slab-convert + VNNI, consuming the FROZEN v2 i8
  * fused row-slab (kernels/cpu/gemv2/, 2.6535 bpw resident) UNCHANGED.
  *
- * Architecture (P3_DESIGN_BRIEF.md): ik's own prefill duality — decode reads
+ * Architecture (P3_DESIGN_BRIEF.md): ik's own prefill duality - decode reads
  * the packed format directly (P2c GEMV), prefill converts each thread's row
- * slice into TRANSIENT int8 panels and runs a dense u8s8 vpdpbusd GEMM — but
+ * slice into TRANSIENT int8 panels and runs a dense u8s8 vpdpbusd GEMM - but
  * our conversion is rounding-free: the v2 i8 slab already stores the int8
  * levels (u8 = q+128, pack-time, gate-checked), so the panel bytes are
  * BITWISE the slab's cb-record levels selected by the decoded idx stream
@@ -24,7 +24,7 @@
  * ACTIVATIONS: int8 per-256-group (same scheme/class as the decode i8 path):
  *   id = 127/amax_g, q = RNE(x*id) in [-127,127], dx = amax_g/127,
  *   b2 = 128*dx*bsum_g.  Stored with the SAME per-16-dword permutation as
- *   the panel (q[y*K + s*4 + o] = quant of x[y][wj(s,o)]) — which is exactly
+ *   the panel (q[y*K + s*4 + o] = quant of x[y][wj(s,o)]) - which is exactly
  *   the natural output order of packs_epi32+packs_epi16, so the quantizer
  *   needs no extra shuffle and the GEMM streams both sides linearly.
  *

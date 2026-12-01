@@ -1,6 +1,6 @@
 # Tuned for Alliance Canada wheelhouse compatibility (Nibi, Python 3.11).
 #
-# CRITICAL — Qwen3 support requires transformers >= 4.51.0 (April 2025). If
+# CRITICAL - Qwen3 support requires transformers >= 4.51.0 (April 2025). If
 # the Alliance wheelhouse does not yet ship a transformers >= 4.51, the
 # `transformers` / `tokenizers` / `huggingface_hub` trio MUST be installed
 # from PyPI (i.e. drop `--no-index` for those). Previous pin of >=4.42
@@ -36,7 +36,7 @@ exceptiongroup; python_version<"3.11"
 
 # ---- GuidedQuant / LNQ (src/run_lnq.py only) --------------------------------
 # numba is in the Alliance wheelhouse. flash1dkmeans is a small pure-numba
-# helper that is *not* in the wheelhouse — install separately from PyPI:
+# helper that is *not* in the wheelhouse - install separately from PyPI:
 #     pip install flash1dkmeans
 numba>=0.58
 flash1dkmeans>=0.1
@@ -46,7 +46,7 @@ pyparsing>=3.0                  # utils/autosearch.py
 tqdm>=4.60
 
 # scipy / scikit-learn / matplotlib are provided by the scipy-stack module
-# on Alliance — do NOT re-pip them (the module is tuned to the system BLAS).
+# on Alliance - do NOT re-pip them (the module is tuned to the system BLAS).
 # Listed here only as a hint for non-Alliance dev environments:
 # scipy>=1.10
 # scikit-learn>=1.3

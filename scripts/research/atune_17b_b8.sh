@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # 1.7B batch8 re-atune (recover the batch4 memory compromise) + restore-eval, on 48GB slice.
 set +e
-cd /workspace/CRB || exit 1
+cd /path/to/CRB || exit 1
 source ./scripts/env/env_common.sh >/dev/null 2>&1
 export CUDA_VISIBLE_DEVICES=MIG-1d47bdbe-9b64-59b9-bae8-ae32bd1dfbe0
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
-LOG=/scratch/ckp908/crb/logs/rerun
+LOG=/path/to/scratch/logs/rerun
 BT=downloads/doml_dumps/qwen3-1.7b/k31-rdsplit-lam16e-5-g256-btuned
 OUT=downloads/doml_dumps/qwen3-1.7b/k31-rdsplit-lam16e-5-g256-atuned-b8
 D="$LOG/rdrv_17b_b8.log"

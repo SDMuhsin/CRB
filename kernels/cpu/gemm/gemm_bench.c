@@ -1,15 +1,15 @@
-/* P3 µbench for the DOML prefill GEMM — protocol mirrors kernels/cpu/bench_ik
+/* P3 µbench for the DOML prefill GEMM - protocol mirrors kernels/cpu/bench_ik
  * at ny=512 (and gemv2_bench):
  *   - REAL tensors from the DPKA artifact (no synthetic weights)
  *   - cycled weight copies >= 384 MB (the conversion streams a fresh slab
  *     copy per call, like a real 28-layer prefill pass)
  *   - threads pinned t -> CPU t (pool v2); each slab copy's tile range is
  *     first-touched by the exact thread that CONVERTS it (16-row-group
- *     slices — the GEMM ownership, not the GEMV tile slices)
+ *     slices - the GEMM ownership, not the GEMV tile slices)
  *   - fp32 activations generated outside; int8 quantization of the
- *     activations runs INSIDE the timed region every call (brief: prefill
+ *     activations runs INSIDE the timed region every call (prefill
  *     activations change every call). NOTE bench_ik quantizes its Q8_K
- *     activations OUTSIDE its timed region — the paired comparison is
+ *     activations OUTSIDE its timed region - the paired comparison is
  *     therefore conservative against us by the quant cost (reported by
  *     --split).
  *   - >= 9 reps, medians, per-rep CSV rows, PLACEMENT numa_maps evidence
@@ -164,7 +164,7 @@ typedef struct {
 } PackJob;
 
 /* first-touch by the GEMM/convert ownership: 16-row-group slices (NOT the
- * GEMV 4-row-tile slices — a shear between pack and compute ownership sends
+ * GEMV 4-row-tile slices - a shear between pack and compute ownership sends
  * boundary tiles cross-socket every call; P2d root cause) */
 static void pack_job(void *arg, int ith, int nth)
 {

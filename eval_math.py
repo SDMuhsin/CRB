@@ -141,7 +141,7 @@ def eval_math(model, model_name, dev, save_title='UNNAMED_MATH'):
     with ground truth.
 
     Note: General language models not trained on math will typically
-    score near 0% — this is expected, not anomalous.
+    score near 0% - this is expected, not anomalous.
     """
     print("Evaluating on MATH (greedy generation) ...")
 

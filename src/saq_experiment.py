@@ -33,7 +33,7 @@ DEVICE = "cuda:0"
 def quantize_group_perrow(W_group, nbits):
     """Quantize a group of columns using PER-ROW scales.
 
-    W_group: (m, n_cols) — a subset of columns
+    W_group: (m, n_cols) - a subset of columns
     nbits: bit depth for this group
 
     Returns: quantized W_group (m, n_cols), same shape
@@ -99,9 +99,9 @@ def saq_quantize_matrix(W, H, target_bpw=2.0):
     W_rot = W @ V  # (m, k)
 
     # Step 3: Partition columns into 3 groups by eigenvalue rank
-    # Group A (highest eigenvalue): 4 bits — fine quantization
-    # Group B (medium eigenvalue): 1 bit — binary sign
-    # Group C (lowest eigenvalue): 0 bits — zeroed
+    # Group A (highest eigenvalue): 4 bits - fine quantization
+    # Group B (medium eigenvalue): 1 bit - binary sign
+    # Group C (lowest eigenvalue): 0 bits - zeroed
     # Constraint: 4*nA + 1*nB + 0*nC = target_bpw * k, nA + nB + nC = k
     #
     # Search over nA to minimize total weighted distortion:

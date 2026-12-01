@@ -4,12 +4,12 @@
 # Caller may export CRB_SALIENT_METRIC=hessian (or other CRB_* knobs) to vary the build.
 # Sequential, no polling. Stops if the build fails (nothing to tune).
 set +e
-cd /workspace/CRB || exit 1
+cd /path/to/CRB || exit 1
 source ./scripts/env/env_common.sh >/dev/null 2>&1
 export CUDA_VISIBLE_DEVICES="$1"
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 HF="$2"; LAM="$3"; DD="$4"; BATCH="${5:-8}"; SCHUNK="${6:-8}"
-LOG=/scratch/ckp908/crb/logs/rerun
+LOG=/path/to/scratch/logs/rerun
 tag=$(basename "$DD")
 D="$LOG/pipe_${tag}.drv"
 echo "### PIPE $tag START $(date '+%H:%M:%S') slice=${1:4:8} salient=${CRB_SALIENT_METRIC:-magnitude} batch=$BATCH schunk=$SCHUNK ###" >> "$D"

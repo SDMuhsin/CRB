@@ -16,7 +16,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 IK_DIR="$ROOT/temp/ik_llama.cpp"
 GGUF_DIR="$ROOT/downloads/cpu_baselines/ik_llama.cpp"
 ML_DIR="$ROOT/downloads/cpu_baselines/llama.cpp"
-LOG_DIR="$ROOT/llmdocs/cpu_kernel/verify/cpu_baseline_logs"
+LOG_DIR="$ROOT/logs/cpu_kernel/verify/cpu_baseline_logs"
 PROGRESS="$LOG_DIR/ikllamacpp_bench_progress.log"
 BENCH="$IK_DIR/build/bin/llama-bench"
 

@@ -3,15 +3,15 @@
 Captures the real GPTQ Hessian for layer-0 q_proj on 128 wikitext2 samples
 (seqlen=2048), then runs SEVEN configurations and compares Hessian-weighted Phi:
 
-    (a) SDOML full s=0.5            — single codebook joint mask + Lloyd-Max
-    (b) Magnitude->LMQ s=0.5        — magnitude-prune-then-LMQ baseline
-    (c) DOML K=4 (no prune)         — single codebook, no pruning (S4 baseline)
-    (d) RTN-2bit                    — round-to-nearest 2-bit (S4 baseline)
-    (e) SDOML+partition s=0.5 sym   — S8: 3-way partition + uniform sparsity
+    (a) SDOML full s=0.5            - single codebook joint mask + Lloyd-Max
+    (b) Magnitude->LMQ s=0.5        - magnitude-prune-then-LMQ baseline
+    (c) DOML K=4 (no prune)         - single codebook, no pruning (S4 baseline)
+    (d) RTN-2bit                    - round-to-nearest 2-bit (S4 baseline)
+    (e) SDOML+partition s=0.5 sym   - S8: 3-way partition + uniform sparsity
                                       (HONEST-NEGATIVE: prunes salient)
-    (f) DOML reference              — DOML's pipeline with 3-way partition
+    (f) DOML reference              - DOML's pipeline with 3-way partition
                                       via lloyd_max_quantize per partition
-    (g) SDOML+partition s=0.5 asym  — S9 deliverable: SDOML mask + Lloyd-Max
+    (g) SDOML+partition s=0.5 asym  - S9 deliverable: SDOML mask + Lloyd-Max
                                       ONLY on bulk partition; mid + salient
                                       stay dense (DOML protection preserved)
 
@@ -383,7 +383,7 @@ def main():
 
     # --- 7. Print summary table -----------------------------------
     print("\n" + "=" * 96)
-    print(f"SUMMARY TABLE — Qwen3-0.6B layer-0 q_proj (R={R} N={N})")
+    print(f"SUMMARY TABLE - Qwen3-0.6B layer-0 q_proj (R={R} N={N})")
     print("=" * 96)
     print(f"{'method':<32}  {'Phi_w':>14}  {'bpw':>8}  {'wall_s':>7}")
     print("-" * 96)
@@ -433,10 +433,10 @@ def main():
 
     print("\n" + "=" * 96)
     if pc1 and pc2 and pc3 and pc4:
-        print("OVERALL: S9 LAYER-0 SMOKE GREEN — proceed to full Qwen3-0.6B run")
+        print("OVERALL: S9 LAYER-0 SMOKE GREEN - proceed to full Qwen3-0.6B run")
         rc = 0
     else:
-        print("OVERALL: S9 LAYER-0 SMOKE RED — STOP per C6, do NOT run full model")
+        print("OVERALL: S9 LAYER-0 SMOKE RED - STOP per C6, do NOT run full model")
         rc = 1
     print("=" * 96)
 

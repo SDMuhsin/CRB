@@ -1,5 +1,5 @@
 /* Scalar reference decode of DPKA resident layouts to fp32 rows.
- * Correctness tier: readable, no intrinsics (P1 brief). */
+ * Correctness tier: readable, no intrinsics (P1). */
 #ifndef DPKA_REF_DECODE_H
 #define DPKA_REF_DECODE_H
 

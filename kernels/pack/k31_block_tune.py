@@ -1,9 +1,9 @@
 """K31 block-reconstruction LEVELS tuner (BRECQ/TesseraQ family, DOML dumps).
 
 OUTPUT-AWARE quality recovery at ZERO bit cost: tune ONLY the fp8-e4m3
-codebook level VALUES of an existing DOML dump. Everything else — per-weight
+codebook level VALUES of an existing DOML dump. Everything else - per-weight
 level assignments (b0/b1 code planes), bulk/tail membership plane (m), the
-salient column bitmap (s), the group structure and all metadata — stays
+salient column bitmap (s), the group structure and all metadata - stays
 byte-identical to the source dump, so the honest bpw is unchanged by
 construction; only PPL can move.
 
@@ -11,8 +11,8 @@ Algorithm (progressive block-wise reconstruction):
   * Load Qwen/Qwen3-0.6B (eager attn, safetensors) + the standard run.py
     calibration set (get_loaders wikitext2, nsamples=128, seed=0, seqlen=2048).
   * Two activation streams through the 28 decoder blocks:
-      x_fp — activations of the pristine FP (bf16) model;
-      x_q  — activations through the finished tuned-quantized blocks so far.
+      x_fp - activations of the pristine FP (bf16) model;
+      x_q  - activations through the finished tuned-quantized blocks so far.
   * For block i: target = block_fp(x_fp_i) (== x_fp_{i+1}); tune the 7
     sublayers' levels to minimize MSE(block_q(x_q_i), target); then freeze the
     block at the fp8-projected levels and propagate x_q_{i+1} = block_q(x_q_i).
@@ -20,7 +20,7 @@ Algorithm (progressive block-wise reconstruction):
     tensor [R, NG*12] and a per-weight index map [R, C_orig]
     (idx = (col//g * 3 + part) * 4 + code); W_hat = levels.gather(1, idx).
   * fp8 STE: the forward uses master.to(float8_e4m3fn) cast back (so the loss
-    sees the REAL fp8-projected levels — e4m3 has only 3 mantissa bits and a
+    sees the REAL fp8-projected levels - e4m3 has only 3 mantissa bits and a
     plain-fp32 tune + final projection can erase sub-resolution gains); the
     gradient flows straight-through to the fp32 master. Every e4m3 value is
     exactly representable in bf16, so the bf16 cast used by the block matmul
@@ -29,7 +29,7 @@ Algorithm (progressive block-wise reconstruction):
     scale = max(|lev0|, floor) per level (floor = 0.05 * median nonzero
     |lev0| of the sublayer, so exactly-zero levels can still move). Adam is
     scale-free (per-parameter step ≈ lr), so tuning `delta` with lr=LR makes
-    the effective step ≈ LR *relative to the level's own magnitude* — the
+    the effective step ≈ LR *relative to the level's own magnitude* - the
     same budget for a 0.005 bulk level and a 0.5 salient level. e4m3 spacing
     is 2^-3 ≈ 12.5% relative, so a few hundred steps at lr ~1e-3..3e-3 can
     cross several fp8 quanta while cosine decay stops late-run drift.
@@ -41,7 +41,7 @@ Algorithm (progressive block-wise reconstruction):
     distinct-slot accounting (and hence the honest bpw) cannot increase.
 
 Outputs (default <src>-btuned/): per sublayer the source .dpk with ONLY the
-`cb` tensor replaced (b0/b1/m/s and the meta JSON byte-identical — verified
+`cb` tensor replaced (b0/b1/m/s and the meta JSON byte-identical - verified
 by an explicit byte-compare pass) + a matching new .wq (bf16, asserted equal
 to dpk_unpack.unpack of the new container, bitwise). manifest.json = source
 manifest + a `k31_block_tune` record with the tuning config and per-block
@@ -111,7 +111,7 @@ def resolve_model(src_dir, cli_model):
     man_model = manifest_model(src_dir)
     if cli_model and man_model and cli_model != man_model:
         raise SystemExit(f"--model {cli_model} != src manifest model "
-                         f"{man_model} — refusing to mix models")
+                         f"{man_model} - refusing to mix models")
     return cli_model or man_model or DEFAULT_MODEL
 
 
@@ -120,15 +120,23 @@ def set_layer_geometry(model_name):
     (7 linears per decoder block). 0.6B and 1.7B both have 28 blocks, so the
     old module constants were a coincidence that 4B (36 blocks) breaks."""
     from transformers import AutoConfig
-    global N_BLOCKS, EXPECTED_SUBLAYERS
+    global N_BLOCKS, EXPECTED_SUBLAYERS, SUBLAYER_NAMES
     cache_dir = os.environ.get("BILLM_DOWNLOADS_DIR", "./downloads")
-    N_BLOCKS = AutoConfig.from_pretrained(
-        model_name, cache_dir=cache_dir).num_hidden_layers
+    _cfg = AutoConfig.from_pretrained(model_name, cache_dir=cache_dir)
+    N_BLOCKS = _cfg.num_hidden_layers
+    # Phi-3: fused qkv_proj / gate_up_proj are single linears (4 per block).
+    # Every other model keeps the 7-name llama tuple unchanged.
+    if _cfg.model_type == "phi3":
+        SUBLAYER_NAMES = PHI3_SUBLAYER_NAMES
     EXPECTED_SUBLAYERS = N_BLOCKS * len(SUBLAYER_NAMES)
 N_BLOCKS = 28
 SUBLAYER_NAMES = (
     "self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj",
     "self_attn.o_proj", "mlp.gate_proj", "mlp.up_proj", "mlp.down_proj",
+)
+PHI3_SUBLAYER_NAMES = (
+    "self_attn.qkv_proj", "self_attn.o_proj", "mlp.gate_up_proj",
+    "mlp.down_proj",
 )
 FP8 = torch.float8_e4m3fn
 
@@ -136,6 +144,42 @@ FP8 = torch.float8_e4m3fn
 # ---------------------------------------------------------------------------
 # Container -> differentiable (levels, index-map) view of one sublayer
 # ---------------------------------------------------------------------------
+_MANIFEST_CACHE = {}
+
+
+def layer_cb_gwin(dump_dir, layer_name):
+    """lane D': (g_bulk, g_tail) codebook windows recorded by the build for
+    this layer (manifest 'layers'[i]['cb_gwin']), or None for plain dumps."""
+    if dump_dir not in _MANIFEST_CACHE:
+        mp = os.path.join(dump_dir, "manifest.json")
+        d = {}
+        if os.path.exists(mp):
+            with open(mp) as f:
+                man = json.load(f)
+            for rec in man.get("layers", []) or []:
+                if isinstance(rec, dict) and rec.get("cb_gwin"):
+                    d[rec["layer_name"]] = rec["cb_gwin"]
+        _MANIFEST_CACHE[dump_dir] = d
+    r = _MANIFEST_CACHE[dump_dir].get(layer_name)
+    return (int(r["bulk"]), int(r["tail"])) if r else None
+
+
+def build_tie_idx(NG, g, gwin):
+    """Slot tie map [NG*12]: slot (gi, p, k) -> canonical slot of the first
+    group of its partition's window (window = g_p/g groups). Identity for
+    partitions at window g (and for the salient partition)."""
+    tie = torch.arange(NG * 12, dtype=torch.int64)
+    for p, gp in enumerate((gwin[0], gwin[1], g)):
+        m = max(int(gp) // int(g), 1)
+        if m <= 1:
+            continue
+        for gi in range(NG):
+            cg = (gi // m) * m
+            for k in range(4):
+                tie[(gi * 3 + p) * 4 + k] = (cg * 3 + p) * 4 + k
+    return tie
+
+
 class SublayerCodebook:
     """Loads <name>.dpk + <name>.wq; exposes:
       lev0   fp32 [R, NG*12]  master init (exact fp8 values)
@@ -150,7 +194,8 @@ class SublayerCodebook:
         dpk_path = os.path.join(dump_dir, f"{layer_name}.dpk.safetensors")
         wq_path = os.path.join(dump_dir, f"{layer_name}.wq.safetensors")
         tensors, meta = dpk_unpack.load_container(dpk_path, "cpu")
-        if meta["mmode"] != "element" or meta["cbdtype"] != "float8_e4m3fn":
+        if meta["mmode"] not in ("element", "salrd") \
+                or meta["cbdtype"] != "float8_e4m3fn":
             raise SystemExit(
                 f"{dpk_path}: tuner supports element-mmode fp8-e4m3 "
                 f"containers only (got mmode={meta['mmode']}, "
@@ -166,13 +211,22 @@ class SublayerCodebook:
         b0 = dpk_unpack.expand_plane(tensors["b0"], C)          # [R, C] bool
         b1 = dpk_unpack.expand_plane(tensors["b1"], C)
         code = b0.to(torch.int64) + 2 * b1.to(torch.int64)      # [R, C] 0..3
+        # K39 salrd: 16 slots, code planes b0..b3 (ks=4 => unchanged path)
+        ks = dpk_unpack.kslots_for(meta)
+        self.ks = ks
+        if "b2" in tensors:
+            code = code + 4 * dpk_unpack.expand_plane(
+                tensors["b2"], C).to(torch.int64)
+        if "b3" in tensors:
+            code = code + 8 * dpk_unpack.expand_plane(
+                tensors["b3"], C).to(torch.int64)
         part = dpk_unpack.part_matrix(tensors, meta)            # [R, C] 0..2
         gidx = (torch.arange(C, dtype=torch.int64) // g).unsqueeze(0)
-        slot = (gidx * 3 + part) * 4 + code                     # [R, C]
+        slot = (gidx * 3 + part) * ks + code                    # [R, C]
         idx = slot[:, :C_orig].contiguous()
 
-        cb_fp8 = tensors["cb"]                                  # [R, NG, 3, 4]
-        lev0 = cb_fp8.to(torch.float32).reshape(R, NG * 12).contiguous()
+        cb_fp8 = tensors["cb"]                                  # [R, NG, 3, ks]
+        lev0 = cb_fp8.to(torch.float32).reshape(R, NG * 3 * ks).contiguous()
 
         # real (non-pad) slot count per (row, group, partition): derive_dpk
         # stores sorted DISTINCT levels then repeats the last one into pads,
@@ -181,7 +235,7 @@ class SublayerCodebook:
         chg = (cbb[..., 1:] != cbb[..., :-1]).to(torch.int64).sum(-1)
         self.n_real = 1 + chg                                   # [R, NG, 3]
 
-        ref = torch.zeros(R, NG * 12, dtype=torch.bool)
+        ref = torch.zeros(R, NG * 3 * ks, dtype=torch.bool)
         ref.scatter_(1, idx, True)
         self.referenced = ref
 
@@ -210,6 +264,20 @@ class SublayerCodebook:
         self.scale = a.clamp(min=floor).to(device)
         self.n_ref_slots = int(ref.sum().item())
 
+        # lane D': codebook windows -> tied level slots. The tuners then
+        # train ONE delta per window slot (gathered), so the tie the build
+        # created (and k29 charges for) survives tuning. Verified on load.
+        self.tie_idx = None
+        gwin = layer_cb_gwin(dump_dir, layer_name)
+        if gwin is not None and max(gwin) > g:
+            assert ks == 4, "cb windows are not defined for salrd"
+            tie = build_tie_idx(NG, g, gwin)
+            if not torch.equal(lev0[:, tie], lev0):
+                raise RuntimeError(f"{layer_name}: manifest cb_gwin={gwin} "
+                                   f"but stored levels are not tied")
+            self.tie_idx = tie.to(device)
+            self.cb_gwin = gwin
+
 
 class TunedQuantLinear(nn.Module):
     """Drop-in nn.Linear replacement: W = fp8_STE(lev0 + scale*delta)[idx].
@@ -222,9 +290,20 @@ class TunedQuantLinear(nn.Module):
         self.register_buffer("idx", sub.idx)
         self.delta = nn.Parameter(torch.zeros_like(sub.lev0))
         self.bias = bias           # frozen (None for Qwen3 projections)
+        tie = getattr(sub, "tie_idx", None)
+        if tie is not None:
+            self.register_buffer("tie_idx", tie)
+        else:
+            self.tie_idx = None
+
+    def delta_eff(self):
+        """delta with lane-D' window ties applied (identity on plain dumps)."""
+        if self.tie_idx is None:
+            return self.delta
+        return self.delta[:, self.tie_idx]
 
     def master(self):
-        return self.lev0 + self.scale * self.delta
+        return self.lev0 + self.scale * self.delta_eff()
 
     def levels_ste(self):
         m = self.master()
@@ -255,15 +334,24 @@ def load_model_and_calib(device, nsamples=128):
 
 
 @torch.no_grad()
-def capture_block0_inputs(model, dataloader, device):
-    """run.py Catcher pattern: first-block hidden states + layer kwargs."""
+def capture_block0_inputs(model, dataloader, device, park_cpu=False):
+    """run.py Catcher pattern: first-block hidden states + layer kwargs.
+    park_cpu (--streams-cpu): keep the [N, S, H] stream on pinned host
+    memory; forward_stream/stream_mse move chunks to the block's device.
+    Memory-only; identical numbers."""
     model.config.use_cache = False
     model = model.to(device)
     layers = model.model.layers
     nsamples, seqlen, hidden = (len(dataloader), model.seqlen,
                                 model.config.hidden_size)
-    inps = torch.zeros(nsamples, seqlen, hidden,
-                       dtype=next(model.parameters()).dtype, device=device)
+    if park_cpu:
+        inps = torch.zeros(nsamples, seqlen, hidden,
+                           dtype=next(model.parameters()).dtype,
+                           device="cpu").pin_memory()
+    else:
+        inps = torch.zeros(nsamples, seqlen, hidden,
+                           dtype=next(model.parameters()).dtype,
+                           device=device)
     cache = {"i": 0, "layer_kwargs": {}}
 
     class Catcher(nn.Module):
@@ -280,7 +368,7 @@ def capture_block0_inputs(model, dataloader, device):
                 return getattr(self.module, name)
 
         def forward(self, inp, **kwargs):
-            inps[cache["i"]] = inp
+            inps[cache["i"]] = inp.detach().to(inps.device)
             cache["i"] += 1
             cache["layer_kwargs"] = kwargs
             raise ValueError
@@ -323,12 +411,12 @@ def _batched_kwargs(kw, bsz):
 
 def _block_forward(block, x, kw):
     out = block(x, **_batched_kwargs(kw, x.shape[0]))
-    # transformers 5.x returns a bare Tensor, NOT a tuple — never index [0].
+    # transformers 5.x returns a bare Tensor, NOT a tuple - never index [0].
     return out[0] if isinstance(out, tuple) else out
 
 
 STREAM_CHUNK = 8  # sequences per no-grad stream forward; --stream-chunk
-                  # (4B eager-attn fp32 softmax is 512 MB/seq — chunk 8 = 4 GiB
+                  # (4B eager-attn fp32 softmax is 512 MB/seq - chunk 8 = 4 GiB
                   # spikes that OOM a co-tenanted A40; 2026-07-20)
 
 
@@ -336,21 +424,23 @@ STREAM_CHUNK = 8  # sequences per no-grad stream forward; --stream-chunk
 def forward_stream(block, x, kw, chunk=None):
     """[N, S, H] -> [N, S, H] through one block, batch-chunked."""
     chunk = chunk or STREAM_CHUNK
-    out = torch.empty_like(x)
+    dev = next(block.parameters()).device
+    out = torch.empty_like(x)            # same device as x (CPU if parked)
     for st in range(0, x.shape[0], chunk):
         ed = min(st + chunk, x.shape[0])
-        out[st:ed] = _block_forward(block, x[st:ed], kw)
+        out[st:ed] = _block_forward(block, x[st:ed].to(dev), kw).to(x.device)
     return out
 
 
 @torch.no_grad()
 def stream_mse(block, x, target, kw, chunk=None):
     chunk = chunk or STREAM_CHUNK
+    dev = next(block.parameters()).device
     tot, n = 0.0, 0
     for st in range(0, x.shape[0], chunk):
         ed = min(st + chunk, x.shape[0])
-        o = _block_forward(block, x[st:ed], kw).float()
-        tot += (o - target[st:ed].float()).pow(2).sum().item()
+        o = _block_forward(block, x[st:ed].to(dev), kw).float()
+        tot += (o - target[st:ed].to(dev).float()).pow(2).sum().item()
         n += o.numel()
     return tot / n
 
@@ -358,22 +448,71 @@ def stream_mse(block, x, target, kw, chunk=None):
 # ---------------------------------------------------------------------------
 # Per-block tuning
 # ---------------------------------------------------------------------------
-def retie_pads_fp8(cb_fp8_flat, n_real, R, NG):
-    """[R, NG*12] fp8 -> [R, NG, 3, 4] fp8 with pad slots (slot k >= n_real)
-    re-tied to the last REAL slot's tuned value (derive_dpk pad convention,
-    keeps k29_honest_bpw's distinct-slot count from increasing)."""
-    f = cb_fp8_flat.view(torch.int8).reshape(R, NG, 3, 4).clone()
-    for k in range(1, 4):
+def retie_pads_fp8(cb_fp8_flat, n_real, R, NG, ks=4):
+    """[R, NG*3*ks] fp8 -> [R, NG, 3, ks] fp8 with pad slots (slot k >=
+    n_real) re-tied to the last REAL slot's tuned value (derive_dpk pad
+    convention, keeps k29_honest_bpw's distinct-slot count from increasing).
+    ks=4 except K39 salrd containers (16)."""
+    f = cb_fp8_flat.view(torch.int8).reshape(R, NG, 3, ks).clone()
+    for k in range(1, ks):
         pad = n_real <= k                       # [R, NG, 3]
         f[..., k] = torch.where(pad, f[..., k - 1], f[..., k])
     return f.view(FP8).contiguous()
 
 
+@torch.no_grad()
+def sublayer_input_energy(block_q, qlin, x_q, kw, chunk=None):
+    """Per-column second moment h_j = E_t[x_tj^2] of each tuned sublayer's
+    INPUT on the quantized stream (delta=0 => raw-quantized block). Returns
+    {name: fp32 [C_orig]} on x_q's device. One hooked no-grad pass."""
+    dev = next(block_q.parameters()).device
+    acc = {n: torch.zeros(getattr(ql, "C", None) or ql.idx.shape[1],
+                          dtype=torch.float64, device=dev)
+           for n, ql in qlin.items()}
+    ntok = {n: 0 for n in qlin}
+    hooks = []
+    for n, ql in qlin.items():
+        def _mk(_n):
+            def _hook(mod, inp, out):
+                x = inp[0].detach().float().reshape(-1, inp[0].shape[-1])
+                acc[_n] += x.pow(2).sum(0).double()
+                ntok[_n] += x.shape[0]
+            return _hook
+        hooks.append(ql.register_forward_hook(_mk(n)))
+    try:
+        forward_stream(block_q, x_q, kw, chunk)
+    finally:
+        for h in hooks:
+            h.remove()
+    return {n: (acc[n] / max(ntok[n], 1)).float() for n in qlin}
+
+
+def anchor_weights(sub, h_col, H_out):
+    """Per-slot weight of the Lloyd anchor: n_slot * h_group / H_out, with
+    n_slot = #weights assigned to the slot (pads => 0 => never penalized),
+    h_group = mean_{j in group} h_j. Sum_slots w * (c - c0)^2 is the diagonal
+    first-order output-MSE cost (per token, summed over rows) of moving the
+    levels, divided by H_out so it is in the same per-element-mean units as
+    the block loss (which is .mean() over tokens AND hidden)."""
+    cnt = torch.zeros_like(sub.lev0).scatter_add_(
+        1, sub.idx, torch.ones(sub.idx.shape, dtype=sub.lev0.dtype,
+                               device=sub.lev0.device))
+    C = sub.idx.shape[1]
+    h_g = torch.zeros(sub.NG, dtype=torch.float32, device=h_col.device)
+    gi = torch.arange(C, device=h_col.device) // sub.g
+    h_g.scatter_add_(0, gi, h_col[:C])
+    h_g /= torch.bincount(gi, minlength=sub.NG).clamp(min=1).float()
+    return cnt * h_g.repeat_interleave(3 * getattr(sub, "ks", 4)) \
+        .unsqueeze(0) / float(H_out)
+
+
 def tune_block(bi, block_fp, subs, x_q, target, kw, args, device, log,
-               awq_block_scales=None):
+               awq_block_scales=None, target_global=None):
     """Tune block bi's 7 sublayers' levels; returns (final block with plain
-    bf16 Linears, per-sublayer final fp8 cb [R,NG,3,4], stats dict)."""
+    bf16 Linears, per-sublayer final fp8 cb [R,NG,3,4], stats dict).
+    target_global: optional x_fp_{i+1} for logging only (local-target mode)."""
     t0 = time.time()
+    use_anchor = bool(getattr(args, "anchor", False))
     block_q = copy.deepcopy(block_fp).to(device)
     for p in block_q.parameters():
         p.requires_grad_(False)
@@ -381,7 +520,7 @@ def tune_block(bi, block_fp, subs, x_q, target, kw, args, device, log,
     # AWQ: for an AWQ-built dump the sublayer codebooks are Quant(W.diag(s)); the
     # deepcopied RMSNorm weights are still pristine g. Fold g <- g/s on block_q's
     # two norm groups so block_q reproduces block_fp's math (block_fp stays the
-    # PRISTINE output-preserving FP target — do NOT touch it). None -> no-op.
+    # PRISTINE output-preserving FP target - do NOT touch it). None -> no-op.
     if awq_block_scales is not None:
         for _key in ("input_layernorm", "post_attention_layernorm"):
             _s = awq_block_scales[_key]
@@ -407,16 +546,42 @@ def tune_block(bi, block_fp, subs, x_q, target, kw, args, device, log,
     n_ref = sum(subs[n].n_ref_slots for n in SUBLAYER_NAMES)
 
     mse0 = stream_mse(block_q, x_q, target, kw)   # delta=0 => source weights
+    gmse0 = (stream_mse(block_q, x_q, target_global, kw)
+             if target_global is not None else None)
+
+    # Lloyd anchor (--anchor): sum_slots w_slot * (scale*delta)^2 with
+    # w = n_slot * h_group / H_out, h from the sublayer inputs on x_q at
+    # delta=0 (one hooked pass). Weight fixed at 1 by construction (both
+    # terms are first-order the same quantity in the same units).
+    anc_w = None
+    if use_anchor:
+        h_in = sublayer_input_energy(block_q, qlin, x_q, kw)
+        H_out = x_q.shape[-1]
+        anc_w = {n: anchor_weights(subs[n], h_in[n], H_out)
+                 for n in SUBLAYER_NAMES}
+        print(f"  b{bi:02d} anchor: H_out={H_out} "
+              + " ".join(f"{n.split('.')[-1]}:h={h_in[n].mean():.3e}"
+                         for n in SUBLAYER_NAMES), flush=True)
+
+    def _anchor():
+        return sum((anc_w[n] * (qlin[n].scale
+                                * qlin[n].delta_eff()).pow(2)).sum()
+                   for n in SUBLAYER_NAMES)
 
     opt = torch.optim.Adam(params, lr=args.lr)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.steps)
     gen = torch.Generator().manual_seed(10_000 + bi)
     N = x_q.shape[0]
     loss_first = loss_last = None
+    anc_last = None
     for step in range(args.steps):
         sel = torch.randperm(N, generator=gen)[:args.batch]
-        out = _block_forward(block_q, x_q[sel], kw)
-        loss = (out.float() - target[sel].float()).pow(2).mean()
+        out = _block_forward(block_q, x_q[sel].to(device), kw)
+        loss = (out.float() - target[sel].to(device).float()).pow(2).mean()
+        if use_anchor:
+            anc = _anchor()
+            anc_last = anc.item()
+            loss = loss + anc
         opt.zero_grad(set_to_none=True)
         loss.backward()
         if args.grad_clip > 0:
@@ -442,13 +607,14 @@ def tune_block(bi, block_fp, subs, x_q, target, kw, args, device, log,
         for name in SUBLAYER_NAMES:
             sub, ql = subs[name], qlin[name]
             cb_f = retie_pads_fp8(ql.master().to(FP8), sub.n_real.to(device),
-                                  sub.R, sub.NG)
+                                  sub.R, sub.NG, sub.ks)
             final_cb[name] = cb_f.cpu()
             src_bits = sub.src_tensors["cb"].view(torch.int8).to(device)
             n_slots_changed += int(
                 (cb_f.view(torch.int8) != src_bits).sum().item())
             n_slots_total += src_bits.numel()
-            W = cb_f.to(torch.bfloat16).reshape(sub.R, sub.NG * 12).gather(
+            W = cb_f.to(torch.bfloat16).reshape(
+                sub.R, sub.NG * 3 * sub.ks).gather(
                 1, sub.idx)
             # pads are never referenced, so the re-tie cannot change W; the
             # deployed weight IS the gather of the stored fp8 container.
@@ -466,11 +632,16 @@ def tune_block(bi, block_fp, subs, x_q, target, kw, args, device, log,
             setattr(parent, parts[-1], lin)
 
     mse1 = stream_mse(block_q, x_q, target, kw)
+    gmse1 = (stream_mse(block_q, x_q, target_global, kw)
+             if target_global is not None else None)
     stats = {
         "block": bi, "steps": args.steps, "lr": args.lr, "batch": args.batch,
         "n_delta_params": n_params, "n_referenced_slots": n_ref,
         "mse_before": mse0, "mse_after": mse1,
         "mse_ratio": (mse1 / mse0) if mse0 > 0 else None,
+        "target": getattr(args, "target", "fp"), "anchor": use_anchor,
+        "anchor_last": anc_last,
+        "global_mse_before": gmse0, "global_mse_after": gmse1,
         "loss_first": loss_first, "loss_last": loss_last,
         "fp8_slots_changed": n_slots_changed,
         "fp8_slots_total": n_slots_total,
@@ -492,7 +663,7 @@ def write_tuned_layer(out_dir, sub: SublayerCodebook, cb_new_fp8):
     identical to source) and the matching new wq. Asserts the container
     round-trips to the written wq bitwise via the reference unpacker."""
     assert cb_new_fp8.dtype == FP8 and \
-        tuple(cb_new_fp8.shape) == (sub.R, sub.NG, 3, 4)
+        tuple(cb_new_fp8.shape) == (sub.R, sub.NG, 3, sub.ks)
     tensors = {
         "b0": sub.src_tensors["b0"],
         "b1": sub.src_tensors["b1"],
@@ -500,9 +671,12 @@ def write_tuned_layer(out_dir, sub: SublayerCodebook, cb_new_fp8):
         "s": sub.src_tensors["s"],
         "cb": cb_new_fp8.contiguous(),
     }
+    for k in ("b2", "b3"):                     # K39 salrd planes (verbatim)
+        if k in sub.src_tensors:
+            tensors[k] = sub.src_tensors[k]
     W_new = dpk_unpack.unpack(tensors, sub.meta)[:, :sub.C_orig].contiguous()
     W_dir = cb_new_fp8.to(torch.bfloat16).reshape(
-        sub.R, sub.NG * 12).gather(1, sub.idx.cpu())
+        sub.R, sub.NG * 3 * sub.ks).gather(1, sub.idx.cpu())
     if not torch.equal(W_new.view(torch.int16), W_dir.view(torch.int16)):
         raise RuntimeError(f"{sub.layer_name}: tuned container unpack != "
                            f"direct gather (index map broken)")
@@ -533,13 +707,14 @@ def byte_compare(src_dir, out_dir):
                 raise RuntimeError(f"{name}: meta JSON differs")
             if set(fa.keys()) != set(fb.keys()):
                 raise RuntimeError(f"{name}: container keys differ")
-            for k in ("b0", "b1", "m", "s"):
+            for k in [k_ for k_ in ("b0", "b1", "b2", "b3", "m", "s")
+                      if k_ in fa.keys()]:
                 ta, tb = fa.get_tensor(k), fb.get_tensor(k)
                 if ta.dtype != tb.dtype or ta.shape != tb.shape or \
                         not torch.equal(ta.view(torch.int32),
                                         tb.view(torch.int32)):
                     raise RuntimeError(
-                        f"{name}: tensor '{k}' NOT byte-identical — the "
+                        f"{name}: tensor '{k}' NOT byte-identical - the "
                         f"tuner must never touch codes/masks/bitmaps")
             ca = fa.get_tensor("cb").view(torch.int8)
             cbt = fb.get_tensor("cb").view(torch.int8)
@@ -550,7 +725,7 @@ def byte_compare(src_dir, out_dir):
         n_layers += 1
     summary = {"n_layers": n_layers, "cb_slots_changed": slots_changed,
                "cb_slots_total": slots_total}
-    print(f"K31 byte-compare: {n_layers} sublayers — b0/b1/m/s/meta all "
+    print(f"K31 byte-compare: {n_layers} sublayers - b0/b1/m/s/meta all "
           f"byte-identical; cb slots changed "
           f"{slots_changed}/{slots_total} "
           f"({100.0 * slots_changed / slots_total:.2f}%)", flush=True)
@@ -580,6 +755,22 @@ def main():
                     help="sequences per no-grad stream forward (VRAM knob; "
                          "bit-neutral; default 8)")
     ap.add_argument("--grad-clip", type=float, default=1.0)
+    ap.add_argument("--streams-cpu", action="store_true",
+                    help="park the activation streams on pinned host memory "
+                         "and move chunks (memory-only; lets --nsamples 512 "
+                         "fit a 24G slice at 4B). Default off = unchanged.")
+    ap.add_argument("--nsamples", type=int, default=128,
+                    help="calibration sequences (wikitext2, seed 0, seqlen "
+                         "2048); default 128 = paper. 512 = TesseraQ budget "
+                         "(needs the 48G slice at 4B).")
+    ap.add_argument("--target", choices=("fp", "local"), default="fp",
+                    help="fp: target = x_fp_{i+1} (paper; block also cancels "
+                         "upstream error). local: target = block_fp(x_q_i) "
+                         "(TesseraQ-style; no compensation term)")
+    ap.add_argument("--anchor", action="store_true",
+                    help="add the Lloyd anchor sum n_slot*h_group*(c-c0)^2/H "
+                         "(diagonal first-order output-MSE cost of moving "
+                         "levels; weight 1 by construction)")
     ap.add_argument("--max-blocks", type=int, default=None,
                     help="tune only the first N blocks (smoke tests); "
                          "default = all blocks of the resolved model")
@@ -628,7 +819,7 @@ def main():
 
     print(f"K31: loading model + calibration (standard run.py path)...",
           flush=True)
-    model, dataloader = load_model_and_calib(device)
+    model, dataloader = load_model_and_calib(device, nsamples=args.nsamples)
 
     # AWQ: if the source dump carries awq_scales.safetensors, load the per-layer
     # activation scales so the RMSNorm g <- g/s fold (dropped from the linears-
@@ -642,7 +833,8 @@ def main():
         print(f"K31: loaded AWQ scales for {len(awq_scales)} layers from "
               f"{_awq_scale_path}", flush=True)
 
-    inps, layer_kwargs = capture_block0_inputs(model, dataloader, device)
+    inps, layer_kwargs = capture_block0_inputs(
+        model, dataloader, device, park_cpu=bool(args.streams_cpu))
     layers = model.model.layers
     assert len(layers) == N_BLOCKS
     print(f"K31: captured {inps.shape} block-0 inputs; layer_kwargs keys = "
@@ -668,18 +860,29 @@ def main():
             subs[name] = sub
 
         # FP target = next FP stream state (pristine block, no_grad)
-        target = forward_stream(block_fp, x_fp, layer_kwargs)
+        x_fp_next = forward_stream(block_fp, x_fp, layer_kwargs)
+        if args.target == "local":
+            # TesseraQ-style LOCAL target: the pristine block on the inputs
+            # the quantized block actually receives (no upstream-error
+            # cancellation term). x_fp_next kept for logging only.
+            target = forward_stream(block_fp, x_q, layer_kwargs)
+            target_global = x_fp_next
+        else:
+            target = x_fp_next
+            target_global = None
 
         block_q, final_cb, _stats = tune_block(
             bi, block_fp, subs, x_q, target, layer_kwargs, args, device,
-            tune_log, awq_block_scales=(awq_scales[bi] if awq_scales else None))
+            tune_log, awq_block_scales=(awq_scales[bi] if awq_scales else None),
+            target_global=target_global)
 
         x_q = forward_stream(block_q, x_q, layer_kwargs)
-        x_fp = target
+        x_fp = x_fp_next
+        del target_global
         for name in SUBLAYER_NAMES:
             all_final_cb[f"model.layers.{bi}.{name}"] = final_cb[name]
             sub = subs[name]
-            # park GPU tensors on CPU (write path only needs cpu tensors) —
+            # park GPU tensors on CPU (write path only needs cpu tensors) -
             # same fix k31_assign_tune already carries; retained-idx creep is
             # ~1 GB/block at 4B and OOMed btune at block 18/36 (2026-07-20)
             sub.idx = sub.idx.cpu()
@@ -732,10 +935,13 @@ def main():
         "model": MODEL_NAME,
         "steps": args.steps, "lr": args.lr, "batch": args.batch,
         "grad_clip": args.grad_clip,
+        "target": args.target, "anchor": bool(args.anchor),
         "optimizer": "Adam + cosine, delta-parameterized "
                      "(master = lev0 + max(|lev0|, floor)*delta), fp8-e4m3 "
                      "STE forward",
-        "calib": "wikitext2 nsamples=128 seed=0 seqlen=2048 (run.py path)",
+        "nsamples": args.nsamples,
+        "calib": f"wikitext2 nsamples={args.nsamples} seed=0 seqlen=2048 "
+                 f"(run.py path)",
         "byte_compare": cmp_summary,
         "final_stream_mse": final_mse,
         "blocks": tune_log,

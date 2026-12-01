@@ -1,4 +1,4 @@
-"""K31 STAGE 2 — assignment relaxation (learned re-rounding) on DOML dumps.
+"""K31 STAGE 2 - assignment relaxation (learned re-rounding) on DOML dumps.
 
 Builds on kernels/pack/k31_block_tune.py (stage 1, levels-only): same
 progressive block-reconstruction setup (quant-input -> FP-target block MSE,
@@ -24,12 +24,12 @@ bit cost:
 
 Relaxation: per weight a 4-way softmax over its candidate slots (invalid /
 pad slots masked to -1e4). For bulk only 2 slots are valid, so the softmax
-degenerates to the sigmoid the K=2 case calls for — one uniform code path.
+degenerates to the sigmoid the K=2 case calls for - one uniform code path.
 Two forward modes, chosen by a block-0 probe:
-  soft    — W = sum_k p_k * lev_k, annealed entropy hardening
+  soft    - W = sum_k p_k * lev_k, annealed entropy hardening
             (lambda(t) = reg_frac * mse_before * ramp(t)^2, ramp active over
             the last ~third of steps) so probabilities commit;
-  hardste — forward uses the argmax one-hot, backward straight-through to
+  hardste - forward uses the argmax one-hot, backward straight-through to
             the softmax (init loss == stage-1 state exactly, no soft->hard
             gap at all).
 After optimization: HARD commit (argmax over valid slots), then a short
@@ -37,8 +37,8 @@ levels-only re-tune (stage 1's TunedQuantLinear, committed assignments) to
 absorb the soft->hard gap; finally pads re-tied and the block frozen.
 
 Outputs (default <src minus -btuned> + '-atuned'): per sublayer the source
-.dpk with ONLY b0/b1 (repacked planes) and cb replaced — m/s/meta
-byte-identical, verified — plus the matching new wq (bitwise equal to the
+.dpk with ONLY b0/b1 (repacked planes) and cb replaced - m/s/meta
+byte-identical, verified - plus the matching new wq (bitwise equal to the
 container unpack, asserted). manifest.json = source manifest + a
 `k31_assign_tune` record.
 
@@ -102,6 +102,12 @@ def load_nreal_orig(orig_dir, layer_name):
     return 1 + chg
 
 
+def _k29_bits(k):
+    """k29_honest_bpw._bits_for_k (code width for k levels)."""
+    return 0 if k <= 1 else 1 if k <= 2 else 2 if k <= 4 else \
+        3 if k <= 8 else 4
+
+
 def pack_plane(bits: torch.Tensor) -> torch.Tensor:
     """bool [R, C] -> uint32 [R, C/32] (LSB-first, doc 02 §2a). Round-trip
     asserted against dpk_unpack.expand_plane."""
@@ -117,19 +123,35 @@ def pack_plane(bits: torch.Tensor) -> torch.Tensor:
 
 def bpw_invariants(tensors, meta, C_orig):
     """Per-partition (max code used + 1, max distinct cb slots) over REAL
-    columns — the two data-driven quantities k29_honest_bpw derives the
+    columns - the two data-driven quantities k29_honest_bpw derives the
     per-layer code width and codebook slot count from."""
     C = meta["C"]
     real = (torch.arange(C) < C_orig).unsqueeze(0)
     b0 = dpk_unpack.expand_plane(tensors["b0"], C)
     b1 = dpk_unpack.expand_plane(tensors["b1"], C)
     code = b0.to(torch.int64) + 2 * b1.to(torch.int64)
+    if "b2" in tensors:                                   # K39 salrd planes
+        code = code + 4 * dpk_unpack.expand_plane(tensors["b2"], C).long()
+    if "b3" in tensors:
+        code = code + 8 * dpk_unpack.expand_plane(tensors["b3"], C).long()
     part = dpk_unpack.part_matrix(tensors, meta)
     cb = tensors["cb"].to(torch.bfloat16).view(torch.int16)
     distinct = 1 + (cb[..., 1:] != cb[..., :-1]).to(torch.int64).sum(-1)
     out = []
     for p in range(3):
         pm = (part == p) & real
+        if meta.get("mmode") == "salrd" and p == 2:
+            # K39: k29 charges the salient tier PER GROUP - invariant is the
+            # per-group (code width bits, max distinct cb slots) list.
+            R_, NG, g = meta["R"], meta["NG"], meta["g"]
+            pmg = pm.view(R_, NG, g)
+            cg = torch.where(pmg, code.view(R_, NG, g),
+                             torch.full_like(code.view(R_, NG, g), -1))
+            kc = (cg.amax(dim=(0, 2)) + 1).tolist()
+            kb = distinct[..., 2].amax(dim=0).tolist()
+            out.append(tuple((_k29_bits(a) if a > 0 else 0, b)
+                             for a, b in zip(kc, kb)))
+            continue
         kc = (int(code[pm].max().item()) + 1) if bool(pm.any()) else 1
         kb = int(distinct[..., p].max().item())
         out.append((kc, kb))
@@ -147,11 +169,11 @@ class AssignLinear(nn.Module):
 
     levels: master = lev0 + scale*delta, fp8-e4m3 STE (stage-1 semantics).
     assignments, three modes:
-      soft/hardste — logits [R, C_orig, 4] over the 4 slots of each weight's
+      soft/hardste - logits [R, C_orig, 4] over the 4 slots of each weight's
         (row, group, partition) codebook; slots >= n_real (from the ORIGINAL
         dump) are masked. soft = mixture forward; hardste = argmax forward
         with straight-through backward.
-      pair — AdaRound-style: each weight chooses between its CURRENT slot
+      pair - AdaRound-style: each weight chooses between its CURRENT slot
         and its nearest-by-value alternative REAL slot via a rectified
         sigmoid h = clamp(sigmoid(v)*(zeta-gamma_s)+gamma_s, 0, 1), which
         saturates EXACTLY to 0/1 at finite v (zero commit gap for saturated
@@ -169,27 +191,29 @@ class AssignLinear(nn.Module):
         self.R, self.C = R, C
         dev = sub.idx.device
 
-        code0 = sub.idx % 4                               # [R, C] int64
+        ks = getattr(sub, "ks", 4)                        # K39 salrd: 16
+        self.ks = ks
+        code0 = sub.idx % ks                              # [R, C] int64
         base = sub.idx - code0
-        part = (sub.idx // 4) % 3
-        gidx = sub.idx // 12
+        part = (sub.idx // ks) % 3
+        gidx = sub.idx // (3 * ks)
         nr = n_real_src.to(dev)                           # [R, NG, 3]
         n_valid = nr[torch.arange(R, device=dev).unsqueeze(1), gidx, part]
         if not bool((code0 < n_valid).all()):
             bad = int((code0 >= n_valid).sum().item())
             raise RuntimeError(
                 f"{sub.layer_name}: {bad} weights have code >= n_real(orig) "
-                f"— original-dump n_real is wrong for this container")
+                f"- original-dump n_real is wrong for this container")
 
         self.register_buffer("lev0", sub.lev0)
         self.register_buffer("scale", sub.scale)
         self.register_buffer("base", base)
         self.register_buffer("code0", code0.to(torch.uint8))
         self.register_buffer("valid",
-                             torch.arange(4, device=dev).view(1, 1, 4)
+                             torch.arange(ks, device=dev).view(1, 1, ks)
                              < n_valid.unsqueeze(-1))     # [R, C, 4] bool
         self.register_buffer("arange4",
-                             torch.arange(4, device=dev, dtype=torch.int64))
+                             torch.arange(ks, device=dev, dtype=torch.int64))
         # entropy normalization: only weights with >= 2 valid slots count
         act = n_valid >= 2
         inv_log = torch.zeros(R, C, dtype=torch.float32, device=dev)
@@ -201,7 +225,7 @@ class AssignLinear(nn.Module):
             # nearest-by-value alternative REAL slot per weight
             lev4 = sub.lev0.gather(
                 1, (base.unsqueeze(-1) + torch.arange(
-                    4, device=dev)).reshape(R, -1)).reshape(R, C, 4)
+                    ks, device=dev)).reshape(R, -1)).reshape(R, C, ks)
             cur = lev4.gather(2, code0.unsqueeze(-1))       # [R, C, 1]
             diff = (lev4 - cur).abs()
             diff = diff.masked_fill(~self.valid, float("inf"))
@@ -221,6 +245,11 @@ class AssignLinear(nn.Module):
             self.logits = nn.Parameter(logits)
         self.delta = nn.Parameter(torch.zeros_like(sub.lev0))
         self.bias = bias                                   # frozen
+        tie = getattr(sub, "tie_idx", None)                # lane D' windows
+        if tie is not None:
+            self.register_buffer("tie_idx", tie)
+        else:
+            self.tie_idx = None
         # G5 osf: continuous per-(row,group) OUTPUT scale (TesseraQ dequant-
         # scale analog). u=0 => scale exactly 1.0 => byte-identical start.
         self.use_osf = bool(osf)
@@ -231,8 +260,13 @@ class AssignLinear(nn.Module):
             self.u = nn.Parameter(torch.zeros(R, sub.NG, device=dev))
 
     # ---- levels (stage-1 semantics) ----
+    def delta_eff(self):
+        if self.tie_idx is None:
+            return self.delta
+        return self.delta[:, self.tie_idx]
+
     def master(self):
-        return self.lev0 + self.scale * self.delta
+        return self.lev0 + self.scale * self.delta_eff()
 
     def levels_ste(self):
         m = self.master()
@@ -276,7 +310,7 @@ class AssignLinear(nn.Module):
 
     def entropy_norm_mean(self):
         # log_softmax keeps logp FINITE (~NEG) on masked slots where p
-        # underflows to exactly 0 — xlogy(p, p) there has an infinite
+        # underflows to exactly 0 - xlogy(p, p) there has an infinite
         # d/dp = log(p)+1 and NaNs the backward.
         logp = F.log_softmax(self.masked_logits(), dim=-1)
         H = -(logp.exp() * logp).sum(-1)                   # [R, C] nats
@@ -285,7 +319,7 @@ class AssignLinear(nn.Module):
     def _lev4(self):
         lev = self.levels_ste()                            # [R, NG*12]
         idx4 = (self.base.unsqueeze(-1) + self.arange4).reshape(self.R, -1)
-        return lev.gather(1, idx4).reshape(self.R, self.C, 4)
+        return lev.gather(1, idx4).reshape(self.R, self.C, self.ks)
 
     def weight_bf16(self):
         if self.mode == "pair":
@@ -306,7 +340,7 @@ class AssignLinear(nn.Module):
             k = self.committed_codes()
             if self.training and self.mode == "hardste":
                 p = self.probs()
-                y = F.one_hot(k, 4).to(p.dtype)
+                y = F.one_hot(k, self.ks).to(p.dtype)
                 p_st = y + p - p.detach()                  # ST estimator
                 W = (p_st * lev4).sum(-1)
             else:
@@ -332,7 +366,7 @@ class _Shim:                    # minimal `sub` stand-in for TunedQuantLinear
 
 class OsfTunedQuantLinear(kbt.TunedQuantLinear):
     """Stage-1 retune module + FROZEN committed per-(row,group) output scale
-    on the bf16 grid: W = bf16(osf_col * fp8_STE(levels)[idx]) — the exact
+    on the bf16 grid: W = bf16(osf_col * fp8_STE(levels)[idx]) - the exact
     G5 deployment formula."""
 
     def __init__(self, sub, bias, osf_col_bf16):
@@ -364,7 +398,7 @@ def tune_block_assign(bi, block_fp, subs, nreals, x_q, target, kw, args,
 
     # AWQ: the sublayer codebooks are Quant(W.diag(s)); the deepcopied RMSNorm
     # weights are still pristine g. Fold g <- g/s on block_q's two norm groups so
-    # block_q matches block_fp's math (block_fp stays the PRISTINE FP target — do
+    # block_q matches block_fp's math (block_fp stays the PRISTINE FP target - do
     # NOT touch it). None -> no-op (plain dump, unchanged).
     if awq_block_scales is not None:
         for _key in ("input_layernorm", "post_attention_layernorm"):
@@ -391,6 +425,24 @@ def tune_block_assign(bi, block_fp, subs, nreals, x_q, target, kw, args,
     # baseline = hard forward at init == exact stage-1 (-btuned) state
     set_hard(qlin, True)
     mse_before = kbt.stream_mse(block_q, x_q, target, kw)
+    # Lloyd anchor (--anchor): same term as stage 1, anchored to this
+    # stage's STARTING levels (sub.lev0 = the -btuned levels); slot
+    # populations from the stage-1 assignment (sub.idx) during relaxation,
+    # from the COMMITTED assignment during the retune. h from the sublayer
+    # inputs on x_q at the hard stage-1 state (one hooked pass).
+    use_anchor = bool(getattr(args, "anchor", False))
+    anc_w, h_in = None, None
+    if use_anchor:
+        h_in = kbt.sublayer_input_energy(block_q, qlin, x_q, kw)
+        H_out = x_q.shape[-1]
+        anc_w = {n: kbt.anchor_weights(subs[n], h_in[n], H_out)
+                 for n in SUBLAYER_NAMES}
+
+    def _anchor():
+        return sum((anc_w[n] * (qlin[n].scale
+                                * qlin[n].delta_eff()).pow(2)).sum()
+                   for n in SUBLAYER_NAMES)
+
     set_hard(qlin, args.mode == "hardste")
     for ql in qlin.values():
         ql.train()
@@ -422,7 +474,7 @@ def tune_block_assign(bi, block_fp, subs, nreals, x_q, target, kw, args,
     # still-unfrozen cells are HARD-COMMITTED (v saturated to ±V_SAT so
     # h ∈ {0,1} exactly) until the cumulative frozen fraction reaches s/S;
     # a gradient hook zeroes their updates. This replaces the decoupled
-    # outward drift (disabled when S > 0) — it is the DOML-container analog
+    # outward drift (disabled when S > 0) - it is the DOML-container analog
     # of TesseraQ's 20-threshold progressive adaptive rounding.
     pra_S = int(getattr(args, "pra_stages", 0) or 0)
     frozen = {}
@@ -470,6 +522,7 @@ def tune_block_assign(bi, block_fp, subs, nreals, x_q, target, kw, args,
                     frozen[name] = fr | newly
 
     loss_first = loss_last = None
+    anc_last = None
     for step in range(T):
         if pra_S > 0 and args.mode == "pair" and step in stage_bounds:
             s_idx = stage_bounds.index(step) + 1
@@ -484,9 +537,13 @@ def tune_block_assign(bi, block_fp, subs, nreals, x_q, target, kw, args,
         if len(opt.param_groups) > 2:
             opt.param_groups[2]["lr"] = args.lr_osf * f   # co-equal schedule
         sel = torch.randperm(N, generator=gen)[:args.batch]
-        out = kbt._block_forward(block_q, x_q[sel], kw)
-        mse = (out.float() - target[sel].float()).pow(2).mean()
+        out = kbt._block_forward(block_q, x_q[sel].to(device), kw)
+        mse = (out.float() - target[sel].to(device).float()).pow(2).mean()
         loss = mse
+        if use_anchor:
+            anc = _anchor()
+            anc_last = anc.item()
+            loss = loss + anc
         if args.mode == "soft" and args.reg_frac > 0 and step >= t_reg:
             ramp = ((step - t_reg) / max(T - t_reg, 1)) ** 2
             lam = args.reg_frac * max(mse_before, 1e-12) * ramp
@@ -511,7 +568,7 @@ def tune_block_assign(bi, block_fp, subs, nreals, x_q, target, kw, args,
             # h=0.5 boundary (v=0) by an annealed step. Adam's per-parameter
             # normalization makes gradient-based penalties scale-fragile
             # (probes: mean-f_reg at lam x3 changed nothing); this drift is
-            # scale-free — a weight stays unflipped/unsaturated only while
+            # scale-free - a weight stays unflipped/unsaturated only while
             # the block MSE actively defends it at full Adam step size, and
             # the schedule integral (~drift_max*(T-t_drift)/3 >> 2.4 logits)
             # guarantees h saturates exactly to {0,1} by the end.
@@ -575,6 +632,7 @@ def tune_block_assign(bi, block_fp, subs, nreals, x_q, target, kw, args,
                     ql.base.device).to(torch.int64)
             shim = _Shim()
             shim.lev0, shim.scale, shim.idx = lev1, sub.scale, idx_new
+            shim.tie_idx = getattr(sub, "tie_idx", None)   # lane D' windows
             if args.osf:
                 oc = osf_new[name][:, ql.colg]
                 ql2 = OsfTunedQuantLinear(shim, ql.bias, oc).to(device)
@@ -587,13 +645,34 @@ def tune_block_assign(bi, block_fp, subs, nreals, x_q, target, kw, args,
             setattr(parent, parts[-1], ql2)
             ql2map[name] = ql2
             params2.append(ql2.delta)
+        anc_w2 = None
+        if use_anchor:
+            # populations from the COMMITTED assignment; reference = the
+            # stage's starting levels, so the penalty covers the total
+            # stage-2 level move (lev1 - lev0) + scale*delta2.
+            anc_w2 = {}
+            for name in SUBLAYER_NAMES:
+                sh = _Shim()
+                sh.lev0, sh.idx = subs[name].lev0, ql2map[name].idx
+                sh.NG, sh.g = subs[name].NG, subs[name].g
+                sh.ks = subs[name].ks                   # K39 salrd slots
+                anc_w2[name] = kbt.anchor_weights(sh, h_in[name],
+                                                  x_q.shape[-1])
+
+        def _anchor2():
+            return sum((anc_w2[n] * (ql2map[n].master()
+                                     - subs[n].lev0).pow(2)).sum()
+                       for n in SUBLAYER_NAMES)
+
         opt2 = torch.optim.Adam(params2, lr=args.retune_lr)
         T2 = args.retune_steps
         for step in range(T2):
             opt2.param_groups[0]["lr"] = args.retune_lr * lr_factor(step, T2)
             sel = torch.randperm(N, generator=gen)[:args.batch]
-            out = kbt._block_forward(block_q, x_q[sel], kw)
-            loss = (out.float() - target[sel].float()).pow(2).mean()
+            out = kbt._block_forward(block_q, x_q[sel].to(device), kw)
+            loss = (out.float() - target[sel].to(device).float()).pow(2).mean()
+            if use_anchor:
+                loss = loss + _anchor2()
             opt2.zero_grad(set_to_none=True)
             loss.backward()
             if args.grad_clip > 0:
@@ -609,12 +688,12 @@ def tune_block_assign(bi, block_fp, subs, nreals, x_q, target, kw, args,
                           else qlin[name].master())
             cb_f = kbt.retie_pads_fp8(src_master.to(FP8),
                                       nreals[name].to(device),
-                                      sub.R, sub.NG)
+                                      sub.R, sub.NG, sub.ks)
             final_cb[name] = cb_f.cpu()
             idx_new = (qlin[name].base
                        + codes_new[name].to(device).to(torch.int64))
             W = cb_f.to(torch.bfloat16).reshape(
-                sub.R, sub.NG * 12).gather(1, idx_new)
+                sub.R, sub.NG * 3 * sub.ks).gather(1, idx_new)
             if args.osf:
                 oc = osf_new[name][:, qlin[name].colg]
                 W = (oc.to(torch.float32)
@@ -643,6 +722,8 @@ def tune_block_assign(bi, block_fp, subs, nreals, x_q, target, kw, args,
         "mse_final": mse_final,
         "mse_ratio_final": (mse_final / mse_before) if mse_before > 0
         else None,
+        "target": getattr(args, "target", "fp"), "anchor": use_anchor,
+        "anchor_last": anc_last,
         "hard_gap": (None if mse_soft is None else mse_hard - mse_soft),
         "loss_first": loss_first, "loss_last": loss_last,
         "flip_rate": flip_rate, "n_flipped": n_flip, "n_weights": n_w,
@@ -650,7 +731,7 @@ def tune_block_assign(bi, block_fp, subs, nreals, x_q, target, kw, args,
         "wall_s": round(time.time() - t0, 1),
     }
     print(f"K31A block {bi:2d}: MSE before {mse_before:.6e} "
-          f"soft {('%.6e' % mse_soft) if mse_soft is not None else '—'} "
+          f"soft {('%.6e' % mse_soft) if mse_soft is not None else '-'} "
           f"hard {mse_hard:.6e} final {mse_final:.6e} "
           f"(x{mse_final / mse_before:.4f}) flips {n_flip}/{n_w} "
           f"({100 * flip_rate:.2f}%) ent_end {ent_end:.4f} "
@@ -671,33 +752,45 @@ def write_assign_layer(out_dir, sub: kbt.SublayerCodebook, cb_new_fp8,
     bitwise, (b) k29 honest-bpw invariants identical to the source layer."""
     R, C, C_orig = sub.R, sub.C, sub.C_orig
     assert cb_new_fp8.dtype == FP8 and \
-        tuple(cb_new_fp8.shape) == (R, sub.NG, 3, 4)
+        tuple(cb_new_fp8.shape) == (R, sub.NG, 3, sub.ks)
     assert tuple(codes_new_u8.shape) == (R, C_orig)
 
     b0_old = dpk_unpack.expand_plane(sub.src_tensors["b0"], C)
     b1_old = dpk_unpack.expand_plane(sub.src_tensors["b1"], C)
     code = b0_old.to(torch.int64) + 2 * b1_old.to(torch.int64)
+    salrd = sub.meta.get("mmode") == "salrd"
+    if salrd:
+        code = code + 4 * dpk_unpack.expand_plane(
+            sub.src_tensors["b2"], C).long() + 8 * dpk_unpack.expand_plane(
+            sub.src_tensors["b3"], C).long()
     code[:, :C_orig] = codes_new_u8.to(torch.int64)   # pad cols: unchanged
     tensors = {
         "b0": pack_plane((code & 1).to(torch.bool)),
-        "b1": pack_plane((code >> 1).to(torch.bool)),
+        "b1": pack_plane(((code >> 1) & 1).to(torch.bool)),
         "m": sub.src_tensors["m"],
         "s": sub.src_tensors["s"],
         "cb": cb_new_fp8.contiguous(),
     }
+    if salrd:
+        tensors["b2"] = pack_plane(((code >> 2) & 1).to(torch.bool))
+        tensors["b3"] = pack_plane(((code >> 3) & 1).to(torch.bool))
     inv_old = bpw_invariants(sub.src_tensors, sub.meta, C_orig)
     inv_new = bpw_invariants(tensors, sub.meta, C_orig)
+    if salrd and inv_old[:2] == inv_new[:2] and all(
+            nb <= ob and nk <= ok_ for (ob, ok_), (nb, nk)
+            in zip(inv_old[2], inv_new[2])):
+        inv_new = inv_old      # K39: per-group salient width may only shrink
     if inv_old != inv_new:
         raise RuntimeError(
             f"{sub.layer_name}: honest-bpw invariants changed "
-            f"{inv_old} -> {inv_new} (per-partition (kmax_code, kmax_cb)) — "
+            f"{inv_old} -> {inv_new} (per-partition (kmax_code, kmax_cb)) - "
             f"the honest bpw would move; refusing to write")
 
     W_new = dpk_unpack.unpack(tensors, sub.meta)[:, :C_orig].contiguous()
-    idx_new = (sub.idx.cpu() - sub.idx.cpu() % 4) \
+    idx_new = (sub.idx.cpu() - sub.idx.cpu() % sub.ks) \
         + codes_new_u8.to(torch.int64)
     W_dir = cb_new_fp8.to(torch.bfloat16).reshape(
-        R, sub.NG * 12).gather(1, idx_new)
+        R, sub.NG * 3 * sub.ks).gather(1, idx_new)
     if not torch.equal(W_new.view(torch.int16), W_dir.view(torch.int16)):
         raise RuntimeError(f"{sub.layer_name}: tuned container unpack != "
                            f"direct gather (code planes broken)")
@@ -747,7 +840,7 @@ def byte_compare_stage2(src_dir, out_dir):
                         not torch.equal(ta.view(torch.int32),
                                         tb.view(torch.int32)):
                     raise RuntimeError(
-                        f"{name}: tensor '{k}' NOT byte-identical — stage 2 "
+                        f"{name}: tensor '{k}' NOT byte-identical - stage 2 "
                         f"must never touch membership/salient bitmaps")
             ca = fa.get_tensor("cb").view(torch.int8)
             cbt = fb.get_tensor("cb").view(torch.int8)
@@ -761,13 +854,19 @@ def byte_compare_stage2(src_dir, out_dir):
             code_b = (dpk_unpack.expand_plane(fb.get_tensor("b0"), C).long()
                       + 2 * dpk_unpack.expand_plane(fb.get_tensor("b1"),
                                                     C).long())[:, :C_orig]
+            for _k, _w in (("b2", 4), ("b3", 8)):          # K39 salrd planes
+                if _k in fa.keys():
+                    code_a = code_a + _w * dpk_unpack.expand_plane(
+                        fa.get_tensor(_k), C).long()[:, :C_orig]
+                    code_b = code_b + _w * dpk_unpack.expand_plane(
+                        fb.get_tensor(_k), C).long()[:, :C_orig]
             flips += int((code_a != code_b).sum().item())
             weights += code_a.numel()
         n_layers += 1
     summary = {"n_layers": n_layers, "cb_slots_changed": slots_changed,
                "cb_slots_total": slots_total, "code_flips": flips,
                "n_weights": weights, "flip_rate": flips / weights}
-    print(f"K31A byte-compare: {n_layers} sublayers — m/s/meta all "
+    print(f"K31A byte-compare: {n_layers} sublayers - m/s/meta all "
           f"byte-identical; cb slots changed {slots_changed}/{slots_total} "
           f"({100.0 * slots_changed / slots_total:.2f}%); code flips "
           f"{flips}/{weights} ({100.0 * flips / weights:.3f}%)", flush=True)
@@ -810,6 +909,9 @@ def main():
                     help="pair mode: fraction of steps before the drift "
                          "ramp starts")
     ap.add_argument("--steps", type=int, default=500)
+    ap.add_argument("--streams-cpu", action="store_true",
+                    help="park activation streams on pinned host memory "
+                         "(memory-only; see k31_block_tune). Default off.")
     ap.add_argument("--nsamples", type=int, default=128,
                     help="calibration samples (G4 graft: TesseraQ uses 512; "
                          "default 128 = historical behavior)")
@@ -852,6 +954,12 @@ def main():
                     help="sequences per no-grad stream forward (VRAM knob; "
                          "bit-neutral; default = k31_block_tune's 8)")
     ap.add_argument("--grad-clip", type=float, default=1.0)
+    ap.add_argument("--target", choices=("fp", "local"), default="fp",
+                    help="fp: target = x_fp_{i+1} (paper). local: target = "
+                         "block_fp(x_q_i) (no upstream-error cancellation)")
+    ap.add_argument("--anchor", action="store_true",
+                    help="add the Lloyd anchor (see k31_block_tune) to the "
+                         "relaxation and retune losses")
     ap.add_argument("--max-blocks", type=int, default=None,
                     help="default = all blocks of the resolved model")
     ap.add_argument("--no-write", action="store_true")
@@ -892,10 +1000,11 @@ def main():
     kbt.MODEL_NAME = kbt.resolve_model(src_dir, args.model)
     # 2026-07-20: refresh the import-time copies of the layer geometry from
     # the model config (4B has 36 blocks; the old 28/196 was a coincidence)
-    global N_BLOCKS, EXPECTED_SUBLAYERS
+    global N_BLOCKS, EXPECTED_SUBLAYERS, SUBLAYER_NAMES
     kbt.set_layer_geometry(kbt.MODEL_NAME)
     N_BLOCKS = kbt.N_BLOCKS
     EXPECTED_SUBLAYERS = kbt.EXPECTED_SUBLAYERS
+    SUBLAYER_NAMES = kbt.SUBLAYER_NAMES   # Phi-3: fused names; else unchanged
     if args.stream_chunk:
         kbt.STREAM_CHUNK = args.stream_chunk
     print(f"K31A: model = {kbt.MODEL_NAME} (blocks={N_BLOCKS}, "
@@ -922,7 +1031,8 @@ def main():
         print(f"K31A: loaded AWQ scales for {len(awq_scales)} layers from "
               f"{_awq_scale_path}", flush=True)
 
-    inps, layer_kwargs = kbt.capture_block0_inputs(model, dataloader, device)
+    inps, layer_kwargs = kbt.capture_block0_inputs(
+        model, dataloader, device, park_cpu=bool(args.streams_cpu))
     layers = model.model.layers
     assert len(layers) == N_BLOCKS
     print(f"K31A: captured {inps.shape} block-0 inputs", flush=True)
@@ -954,13 +1064,19 @@ def main():
             subs[name] = sub
             nreals[name] = load_nreal_orig(orig_dir, lname)
 
-        target = kbt.forward_stream(block_fp, x_fp, layer_kwargs)
+        x_fp_next = kbt.forward_stream(block_fp, x_fp, layer_kwargs)
+        if args.target == "local":
+            # TesseraQ-style LOCAL target (pristine block on the quantized
+            # stream); x_fp_next kept only for the end-of-stream report.
+            target = kbt.forward_stream(block_fp, x_q, layer_kwargs)
+        else:
+            target = x_fp_next
         block_q, final_cb, codes_new, osf_new, _stats = tune_block_assign(
             bi, block_fp, subs, nreals, x_q, target, layer_kwargs, args,
             device, tune_log,
             awq_block_scales=(awq_scales[bi] if awq_scales else None))
         x_q = kbt.forward_stream(block_q, x_q, layer_kwargs)
-        x_fp = target
+        x_fp = x_fp_next
         for name in SUBLAYER_NAMES:
             lname = f"model.layers.{bi}.{name}"
             all_final_cb[lname] = final_cb[name]
@@ -1029,6 +1145,7 @@ def main():
         "src_dir": src_dir, "orig_dir": orig_dir,
         "model": kbt.MODEL_NAME,
         "mode": args.mode, "steps": args.steps, "lr": args.lr,
+        "target": args.target, "anchor": bool(args.anchor),
         "lr_lev": args.lr_lev, "two_phase_frac": args.two_phase_frac,
         "gamma": args.gamma, "reg_frac": args.reg_frac,
         "reg_start": args.reg_start, "h0": args.h0,

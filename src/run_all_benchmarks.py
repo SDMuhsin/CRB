@@ -2,7 +2,7 @@
 """
 Master benchmark runner: all methods × all models × all datasets.
 Runs each combination as a subprocess, skips already-completed runs.
-Logs progress to llmdocs/trackers/benchmark_progress.md.
+Logs progress to logs/trackers/benchmark_progress.md (local).
 
 Usage:
     source env/bin/activate
@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from csv_utils import CSV_PATH, result_exists
 
 TRACKER_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                            "llmdocs", "trackers", "benchmark_progress.md")
+                            "logs", "trackers", "benchmark_progress.md")
 
 # ── Models ──────────────────────────────────────────────────────────────────
 MODELS = [
@@ -242,7 +242,7 @@ def main():
         try:
             result = subprocess.run(
                 cmd,
-                cwd="/workspace/BiLLM2",
+                cwd="/path/to/CRB",
                 timeout=7200,  # 2 hour timeout per run
                 capture_output=False,  # stream output live
             )

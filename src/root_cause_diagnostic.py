@@ -12,7 +12,7 @@ For each sublayer at each layer:
   4. Records layer output MSE vs FP16 for both methods
 
 The calibration cascade uses BRAQ (baseline), so CRB measurements at each layer
-get identical inputs — making per-layer comparisons fair.
+get identical inputs - making per-layer comparisons fair.
 
 Usage:
   python3 -u src/root_cause_diagnostic.py EleutherAI/pythia-1.4b

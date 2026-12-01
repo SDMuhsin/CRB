@@ -6,7 +6,7 @@ max(a) / geomean(a) per group. Anchors: Qwen3-1.7B (~60x, AWQ big win),
 Llama-3.2-1B (~6-12x, AWQ hurt). Target: Falcon3-1B.
 """
 import sys, math
-sys.path.insert(0, '/workspace/CRB')
+sys.path.insert(0, '/path/to/CRB')
 import torch
 from kernels.pack.awq_transform import collect_awq_scales
 from run import get_model
